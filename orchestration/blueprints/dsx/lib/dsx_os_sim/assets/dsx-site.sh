@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # dsx-site: a simulated DSX site (Common Services, Data Hall Services and two data hall units with DPF-managed
-# BlueField-3s, the VMaaS worker, one InfraSim rack and the DS9 racks) on one arm64 Ubuntu 24.04 host.
+# BlueField-3s, the VMaaS worker and one InfraSim rack) on one arm64 Ubuntu 24.04 host.
 # DANTE's deploy-dsx-site task stages this directory on the host and runs it as root, one stage at a time:
 #   dsx-site.sh STAGE [STAGE...]      dsx-site.sh all
 # Inputs come from the environment (DSX_SITE_*); nothing here assumes how the host was provisioned.
@@ -77,6 +77,7 @@ readonly STOCK_DPU_BMC_LARGE_WRITES=${DSX_SITE_STOCK_DPU_BMC_LARGE_WRITES:-true}
 readonly STOCK_DPU_BMC_DPU_NVME_DISK=${DSX_SITE_STOCK_DPU_BMC_DPU_NVME_DISK:-false}
 # stock_dpu_bmc.board_power: the stock units get vmctl-library's board power controller, and their host BMCs cycle the
 # whole board (host, DPU and DPU BMC) for an AC power cycle. Without it a stock unit's host BMC rejects that cycle.
+readonly DPU_START_INSTALLED=${DPU_START_INSTALLED:-false}
 readonly STOCK_DPU_BMC_BOARD_POWER=${DSX_SITE_STOCK_DPU_BMC_BOARD_POWER:-false}
 readonly STOCK_DPU_BMC_FIRMWARE_SHA256=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_SHA256:-}
 readonly STOCK_DPU_BMC_FIRMWARE_URL=${DSX_SITE_STOCK_DPU_BMC_FIRMWARE_URL:-}
@@ -148,8 +149,8 @@ readonly HOST_KSM=${DSX_SITE_HOST_KSM:-false}
 # (configure-dsx-site-ntp.sh), for site machines without a clock of their own. false, the default, starts nothing.
 readonly SITE_NTP_SERVER=${DSX_SITE_NTP_SERVER:-false}
 # nvos_password_expired and lite_on_power_shelves: InfraSim behaviours that NICo 2.5 and later expect and earlier NICo
-# cannot handle (an expired factory NVOS password, InfraSim's Lite-On power shelf type). Off by default; the rack and
-# DS9 services read them from their settings files.
+# cannot handle (an expired factory NVOS password, InfraSim's Lite-On power shelf type). Off by default; the rack
+# service reads them from its settings file.
 readonly NVOS_PASSWORD_EXPIRED=${DSX_SITE_NVOS_PASSWORD_EXPIRED:-false}
 readonly LITE_ON_POWER_SHELVES=${DSX_SITE_LITE_ON_POWER_SHELVES:-false}
 readonly KSM_DIR=/sys/kernel/mm/ksm
@@ -513,7 +514,6 @@ resolve_nvke_vmctl_image() {
 lock_artifact_name() {
   case $1 in
     */rack-sim/*) echo stratumsim-rack ;;
-    */ds9/*) echo stratumsim-ds9 ;;
     *) echo "image-$(basename "$1" .lock.json)" ;;
   esac
 }
@@ -1195,9 +1195,12 @@ stage_stock_dpu_bmc() {
     command -v "$tool" >/dev/null || fail "stock_dpu_bmc.units: $tool is not installed (mtd-utils, squashfs-tools, qemu-utils)"
   done
   python3 -c 'import yaml' 2>/dev/null || fail "stock_dpu_bmc.units: PyYAML is not installed (python3-yaml)"
-  # Large writes build DANTE's batching BFB writer for the BMC with the staged Go toolchain.
+  # Large writes build DANTE's batching BFB writer for the BMC with the staged Go toolchain, and repack the
+  # firmware's root filesystem with it.
   [[ $STOCK_DPU_BMC_LARGE_WRITES == false || -f "$DANTE_ASSETS/stock-dpu-bmc/bf3-bfb-writer.go" ]] ||
     fail "stock_dpu_bmc.large_writes: DANTE's BFB writer is not staged"
+  [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || command -v mksquashfs >/dev/null ||
+    fail "stock_dpu_bmc.large_writes: mksquashfs is not installed (squashfs-tools)"
   install -d -m 0755 -o "$OPERATOR" -g "$OPERATOR" "$directory"
   if ! printf '%s  %s\n' "$STOCK_DPU_BMC_FIRMWARE_SHA256" "$firmware" | sha256sum --check --status 2>/dev/null; then
     rm -f -- "$firmware" "$firmware.pending"
@@ -1223,6 +1226,9 @@ stage_stock_dpu_bmc() {
     unit_arguments+=(--unit "$unit=$mac")
   done
   [[ $STOCK_DPU_BMC_LARGE_WRITES == false ]] || large=(--large-writes)
+  if [[ $DPU_START_INSTALLED == true ]]; then
+    large+=(--start-installed)
+  fi
   as_operator python3 "$ASSETS/build-stock-dpu-bmc-flash.py" --adapter "$DANTE_ASSETS/stock-dpu-bmc" \
     --firmware "$firmware" --sha256 "$STOCK_DPU_BMC_FIRMWARE_SHA256" --directory "$directory" \
     "${unit_arguments[@]}" "${large[@]}" || fail "could not build the stock DPU BMC flash images"
@@ -1368,6 +1374,16 @@ default_stock_dpu_bfcfg() {
   manifests=$(as_operator python3 "$ASSETS/stock-dpu-bmc-roles.py" default-bfcfg --role-dir "$role_dir" \
     --vmctl-source "$SOURCE" --suffix "$STATE/dpu-bmc-proxy-bfcfg-suffix.sh" "${arguments[@]}") ||
     fail "could not give the RShim devices of $STOCK_DPU_BMC_UNITS their default bf.cfg in their role manifests"
+  if [[ $DPU_START_INSTALLED == true ]]; then
+    for unit in $STOCK_DPU_BMC_UNITS; do
+      as_operator python3 -c 'import sys, yaml
+unit, path = sys.argv[1:]
+with open(path) as f:
+    cfg = yaml.safe_load(f)["devices"][unit + "-rshim"]["parameters"].get("default_config", "")
+sys.exit(0 if cfg.startswith("DSX_SITE_NATIVE_INSTALL=yes\n") else 1)' "$unit" "$role_dir/stack-$unit.yaml" ||
+        fail "start_installed requires the virtual-board bf.cfg on $unit"
+    done
+  fi
   while IFS= read -r manifest; do
     [[ -n $manifest ]] || continue
     log "applying the default bf.cfg of the stock DPU BMC's RShim device: $manifest"
@@ -1472,6 +1488,21 @@ stage_topology() {
   # WORKAROUND for the VM daemon (configure-dsx-pending-boot-replay.sh): carry out BMC power-ons it accepted but
   # has not executed. Installs nothing with a vmctl that does so itself.
   step configure-dsx-pending-boot-replay.sh as_operator bash "$ASSETS/configure-dsx-pending-boot-replay.sh" install
+  if [[ $DPU_START_INSTALLED == true ]]; then
+    local unit deadline=$((SECONDS + 3600))
+    for unit in $STOCK_DPU_BMC_UNITS; do
+      until as_operator timeout 25 "$ROOT/bin/vm" --state-dir "$STATE" shell "$unit-dpu" -- sh -ec '
+        case $(findmnt -n -o SOURCE /) in /dev/vda2|/dev/nvme0n1p2) ;; *) exit 1 ;; esac
+        grep -Fxq bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod /etc/mlnx-release
+        test "$(systemctl show bfup.service -p Result --value)" = success
+        test -n "$(systemctl show bfup.service -p ExecMainExitTimestamp --value)"
+      '; do
+        (( SECONDS < deadline )) || fail "$unit-dpu did not boot the installed BFB within one hour"
+        sleep 15
+      done
+      log "$unit-dpu booted the installed BFB and completed bfup.service"
+    done
+  fi
   step configure-dsx-dpf-dpu-ovs.sh as_operator bash "$ASSETS/configure-dsx-dpf-dpu-ovs.sh"
   step exercise-dsx-pxe-fixture.sh as_operator bash "$ASSETS/exercise-dsx-pxe-fixture.sh"
   step configure-dsx-endpoint-bootstrap.sh as_operator bash "$ASSETS/configure-dsx-endpoint-bootstrap.sh"
@@ -1635,9 +1666,9 @@ build_stratumsim() {
   log "InfraSim build: built $image from $commit"
 }
 
-# Load the InfraSim image a lock names (rack-sim or ds9). Both locks pin the same build, so they share one catalog
-# artifact, "stratumsim", tagged with InfraSim's source commit. The image ID in the lock is the dsx-site reference
-# build; a build from the same commit can differ in its ID, so a different ID is reported, not refused.
+# Load the InfraSim image a lock names (rack-sim). Its catalog artifact is "stratumsim", tagged with InfraSim's source
+# commit. The image ID in the lock is the dsx-site reference build; a build from the same commit can differ in its ID,
+# so a different ID is reported, not refused.
 # An infrasim_commit setting other than the lock's commit replaces it in the tag, the build and the image name (the full
 # commit). That build has no reference archive or image ID to compare with.
 # The catalog tag names the commit, not the image name: an archive of the same commit can name its image by the lock's
@@ -1676,20 +1707,12 @@ load_stratumsim() {
   printf '%s\n' "$image"
 }
 
-# The checks that the rack and DS9 stages end with. stage_health repeats them for every stage that ran on this host.
+# The check that the rack stage ends with. stage_health repeats it when the stage ran on this host.
 # The data hall rack: its service is running and it has 16 devices, including dh3-host's compute tray (publish-rack.py).
 check_rack() {
   systemctl is-active --quiet dsx-site-rack.service || fail "data hall rack service is not running"
   dsx-site-rack inventory --all | python3 -c 'import json,sys; d=json.load(sys.stdin)["racks"][0]["devices"]; assert len(d) == 16, len(d)' ||
     fail "data hall rack inventory is incomplete"
-}
-
-# The DS9 racks: the service is running, the manifest has every device and every device interface exists.
-check_ds9() {
-  systemctl is-active --quiet dsx-site-ds9.service || fail "DS9 rack service is not running"
-  [[ $(dsx-site-ds9 devices | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["devices"]))') == 1302 ]] ||
-    fail "DS9 rack manifest is incomplete"
-  [[ $(dsx-site-ds9 status | wc -l) == 2436 ]] || fail "DS9 rack interfaces are incomplete"
 }
 
 # The data hall rack: InfraSim power shelves and NVLink switch trays on dh-oob (assets/rack-sim, dsx-site-rack).
@@ -1720,33 +1743,6 @@ stage_rack() {
   check_rack
   touch "$MARKERS/rack-deployed"
   log "data hall rack ready: $(dsx-site-rack status | wc -l) interfaces (dsx-site-rack)"
-}
-
-# The DS9 racks: 42 Vera Rubin NVL72 racks of InfraSim compute trays, NVLink switch trays and power shelves on the
-# data hall's ds9-oob and ds9-host segments (assets-stratum-ui/ds9, dsx-site-ds9). They come up without simulated
-# Scout; the bring-up's DS9 ingest declares them to the data hall's NICo and turns Scout on (dsx-site-ds9 scout).
-stage_ds9() {
-  local lock="$ASSETS/ds9/stratumsim-$OUTER_ARCH.lock.json" image
-  [[ -f $lock ]] || fail "no DS9 InfraSim build for $OUTER_ARCH"
-  image=$(load_stratumsim "$lock" "DS9 InfraSim")
-  install -d -m 0755 /usr/local/lib/dsx-site-ds9 /var/lib/dsx-site-ds9
-  install -m 0644 "$ASSETS"/ds9/{ds9.yaml,devices.json} /usr/local/lib/dsx-site-ds9/
-  install -m 0755 "$ASSETS"/ds9/{ds9-up.sh,gen-ds9-subset.py,ds9-addr.py,ds9-dcim.py,ds9-routes.py,ds9-bmc-router.py,ds9-router-manifests.py} \
-    /usr/local/lib/dsx-site-ds9/
-  install -m 0755 "$ASSETS/ds9/dsx-site-ds9" /usr/local/bin/dsx-site-ds9
-  printf '%s\n' "$image" > /var/lib/dsx-site-ds9/image
-  printf 'NVOS_PASSWORD_EXPIRED=%s\nLITE_ON_POWER_SHELVES=%s\n' "$NVOS_PASSWORD_EXPIRED" "$LITE_ON_POWER_SHELVES" \
-    > /var/lib/dsx-site-ds9/settings
-  install -m 0644 "$ASSETS/ds9/dsx-site-ds9.service" /etc/systemd/system/dsx-site-ds9.service
-  systemctl daemon-reload
-  systemctl enable dsx-site-ds9.service >/dev/null
-  systemctl restart dsx-site-ds9.service || {
-    journalctl -u dsx-site-ds9.service -n 2000 --no-pager | grep -v ' conmon\[' | tail -n 60 >&2
-    fail "DS9 racks did not start"
-  }
-  check_ds9
-  touch "$MARKERS/ds9-deployed"
-  log "DS9 racks ready: 42 racks, $(dsx-site-ds9 status | wc -l) interfaces (dsx-site-ds9)"
 }
 
 # csc-host on the NVKE node image: its node name, addressing, data volume and kubelet pod limit.
@@ -1913,7 +1909,7 @@ stage_native_el2() {
 
 # Not part of "all": the health checks a scheduler can repeat, and teardown.
 # Health covers every component that was deployed on this host: the VM topology, the hardware contracts, and the
-# rack and DS9 services when their stages ran. A stage that did not run here is reported, not passed silently.
+# rack service when its stage ran. A rack stage that did not run here is reported, not passed silently.
 stage_health() {
   local -a checks=(dsx-site-health-check.sh check-dsx-host-ssh-auth.sh)
   local nvke=false
@@ -1935,12 +1931,6 @@ stage_health() {
     log "data hall rack: healthy"
   else
     log "data hall rack: not deployed on this host (the rack stage did not run); not validated"
-  fi
-  if [[ -f "$MARKERS/ds9-deployed" ]]; then
-    check_ds9
-    log "DS9 racks: healthy"
-  else
-    log "DS9 racks: not deployed on this host (the ds9 stage did not run); not validated"
   fi
 }
 
@@ -1974,7 +1964,7 @@ stop_site_qemus() {
   [[ -z $(operator_qemu_pids site) ]]
 }
 
-# Teardown stops only what this simulator owns: its rack and DS9 units, its stacks (the manifests it wrote, through
+# Teardown stops only what this simulator owns: its rack unit, its stacks (the manifests it wrote, through
 # its own state directory) and QEMU processes that run from that state directory. It returns success, removes the
 # stage markers and purges state only after it has verified that all of them stopped. Otherwise it fails and keeps
 # the markers and the state, so that the teardown can be repeated.
@@ -1996,7 +1986,7 @@ stage_destroy() {
     reload=true
   done
   [[ $reload != true ]] || systemctl daemon-reload || log "could not reload the systemd units"
-  for unit in dsx-site-ds9.service dsx-site-rack.service; do
+  for unit in dsx-site-rack.service; do
     # A unit that this simulator never installed on the host has nothing to stop.
     [[ $(systemctl show --property LoadState --value "$unit") == not-found ]] && continue
     systemctl disable --now "$unit" >/dev/null || log "could not disable $unit"
@@ -2046,7 +2036,7 @@ stage_destroy() {
   disable_host_ksm || log "could not turn off the host's KSM"
   disable_host_memory_headroom ||
     fail "could not restore the host's memory settings; the marker is kept, repeat destroy after fixing the cause"
-  rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete" "$MARKERS/rack-deployed" "$MARKERS/ds9-deployed"
+  rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete" "$MARKERS/rack-deployed"
   if [[ $purge == true ]]; then
     rm -rf -- "${WORK_DIR:?}/$TYPE_NAME"
     log "removed $WORK_DIR/$TYPE_NAME"
@@ -2054,7 +2044,7 @@ stage_destroy() {
 }
 
 readonly ALL_STAGES=(baremetal_host host_prerequisites credentials source tools_and_runtime baremetal_el2 native_el2
-  images dante_topology_images tpm_ca topology rack ds9 acceptance)
+  images dante_topology_images tpm_ca topology rack acceptance)
 
 # The stages that write digest-keyed markers build from one VM source. A run with other vmctl and vmctl-library commits
 # than the previous run (the pins, when there is no record) removes those markers, of every digest, and the bring-up
@@ -2102,6 +2092,7 @@ select_stock_dpu_bmc() {
   # Named only when on, so the record of a site deployed before the setting existed still matches.
   [[ $selected == none || $STOCK_DPU_BMC_DPU_NVME_DISK != true ]] || selected+=" dpu_nvme_disk=true"
   [[ $selected == none || $STOCK_DPU_BMC_BOARD_POWER != true ]] || selected+=" board_power=true"
+  [[ $selected == none || $DPU_START_INSTALLED != true ]] || selected+=" start_installed=true"
   [[ -f $MARKERS/stock-dpu-bmc ]] && previous=$(<"$MARKERS/stock-dpu-bmc")
   if [[ $previous != "$selected" ]]; then
     [[ -z $(operator_qemu_pids site) ]] ||

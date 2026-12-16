@@ -8,7 +8,7 @@ SPDX-License-Identifier: Apache-2.0
 ## Overview
 
 `deploy-dsx-site` brings up a dsx-site simulator on the SSH target host. The
-simulator has a VM topology, BMCs, DPF DPUs and InfraSim racks. The host
+simulator has a VM topology, BMCs, DPF DPUs and one InfraSim rack. The host
 must be arm64. Run `validate-dsx-site-host` first.
 
 dsx-site runs on Ubuntu 24.04 (noble) only. Without the host container, the
@@ -64,8 +64,7 @@ The default stage list `all` runs these stages in order:
 10. `tpm_ca`
 11. `topology`
 12. `rack`
-13. `ds9`
-14. `acceptance`
+13. `acceptance`
 
 Large artifacts come from the OCI repository in `registry`. If the registry
 reports that an artifact does not exist, the host builds it. Any other
@@ -117,7 +116,7 @@ NICo 2.5 or later.
   password stays until the InfraSim container restarts. NICo 2.5 rotates it;
   earlier NICo cannot log in.
 - `lite_on_power_shelves: true` loads the Vera Rubin power shelves of the
-  rack and DS9 as InfraSim's Lite-On shelf type,
+  rack as InfraSim's Lite-On shelf type,
   `vera-rubin-power-shelf-110kw-liteon` with PMC firmware 2.3.4: a Lite-On
   BMC with no Systems and six power supplies, which NICo 2.5 ingests as power
   shelves. Off, the shelves load as InfraSim's Delta shelf type,
@@ -128,7 +127,7 @@ NICo 2.5 or later.
   `15c39cfc9444b3fbcfc447322143f9c96ccfcf64`: an older `infrasim_commit`
   fails the rack's configuration load.
 
-A deploy on a host where the rack or DS9 InfraSim container already exists
+A deploy on a host where the rack's InfraSim container already exists
 keeps that container and its settings: change them on a fresh deploy.
 
 To build from other source commits, set `vmctl_revision`,
@@ -508,7 +507,7 @@ already has an OS.
 | `host_memory_headroom` | boolean | `true` | No | Keep a free-memory reserve on the host for the guests' page faults: `vm.min_free_kbytes` at 3% of the host's memory (at most 8 GiB, never lowered) and `vm.watermark_scale_factor` 200, set before the guests start, with the clean page cache dropped. `destroy-dsx-site` restores the previous values. See [Host memory headroom](deploy-dsx-site.md#host-memory-headroom) |
 | `site_ntp_server` | boolean | `false` | No | Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock |
 | `nvos_password_expired` | boolean | `false` | No | Start the InfraSim NVLink switches (NVOS) with an expired factory admin password, as switches come from the factory. NICo 2.5 and later rotate it; earlier NICo cannot log in. Takes effect on a fresh deploy |
-| `lite_on_power_shelves` | boolean | `false` | No | Load the InfraSim Vera Rubin power shelves of the rack and DS9 as InfraSim's Lite-On shelf type (`vera-rubin-power-shelf-110kw-liteon`, PMC firmware 2.3.4: a Lite-On BMC with no Systems and six power supplies), which NICo 2.5 and later ingest as power shelves. Off loads them as InfraSim's Delta shelf type (`vera-rubin-power-shelf-110kw-delta`, PMC firmware 3.3.8), which NICo 2.4 and later ingest by its manufacturer. Both types need InfraSim `15c39cfc` or later (`infrasim_commit`). Takes effect on a fresh deploy |
+| `lite_on_power_shelves` | boolean | `false` | No | Load the InfraSim Vera Rubin power shelves of the rack as InfraSim's Lite-On shelf type (`vera-rubin-power-shelf-110kw-liteon`, PMC firmware 2.3.4: a Lite-On BMC with no Systems and six power supplies), which NICo 2.5 and later ingest as power shelves. Off loads them as InfraSim's Delta shelf type (`vera-rubin-power-shelf-110kw-delta`, PMC firmware 3.3.8), which NICo 2.4 and later ingest by its manufacturer. Both types need InfraSim `15c39cfc` or later (`infrasim_commit`). Takes effect on a fresh deploy |
 | `csc_host_os` | string | `ubuntu` | No | OS image of csc-host. `ubuntu`, the default, boots csc-host on the site's node image. `nvke` builds the NVKE node OS image from source and boots csc-host on it, for the nkectl CSC bootstrap. See [csc-host on the NVKE node OS](deploy-dsx-site.md#csc-host-on-the-nvke-node-os) |
 | `nvke_repository` | string | `""` | No | NVKE source repository (HTTPS) for the `csc_host_os: nvke` image build. Empty uses the repository in the dsx-site NVKE lock. The URL must not contain a user name or token; set `git_token` instead. Not valid with `csc_host_os: ubuntu` |
 | `host_container.enabled` | boolean | `false` | No | Run every dsx-site stage in a privileged Ubuntu 24.04 systemd container on the host |
@@ -516,7 +515,7 @@ already has an OS.
 | `host_container.image` | string | `localhost/dsx-site-host:24.04` | No | Image tag that the host builds from the embedded `Containerfile` |
 | `host_container.base_image` | string | `docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391` | No | Ubuntu 24.04 base image for the container build, pinned by digest |
 | `stock_dpu_bmc.units` | list of strings | `[]` | No | DPF units (`dhs`, `dh`, `dh2`, `dh3`) whose DPU BMC runs stock BlueField-3 BMC firmware. Empty keeps every DPU BMC simulated |
-| `stock_dpu_bmc.large_writes` | boolean | `true` | No | Use the 128 KiB USB RShim boot FIFO, the patched vendor RShim daemon and 128 KiB batched BFB downloads for faster BFB installs. `false` keeps the vendor daemon unchanged |
+| `stock_dpu_bmc.large_writes` | boolean | `true` | No | Use the 128 KiB USB RShim boot FIFO, the patched vendor RShim daemon and 128 KiB batched BFB downloads for faster BFB installs. They are put into the root filesystem of the BMC's boot flash, so they outlast a factory reset of the BMC. `false` keeps the vendor firmware unchanged |
 | `stock_dpu_bmc.firmware_url` | string | `""` | With `units`, unless `firmware_file` or `firmware_host_file` is set | HTTPS URL of the BlueField-3 BMC firmware package (`bf3-bmc-fw.fwpkg`) that the simulator host downloads |
 | `stock_dpu_bmc.firmware_sha256` | string | `b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee` | No | SHA-256 of the firmware package |
 | `stock_dpu_bmc.firmware_file` | path | `""` | With `units`, unless `firmware_host_file` or `firmware_url` is set | Firmware package on the DANTE host, staged to the simulator host. Takes precedence over `firmware_url` |
@@ -566,7 +565,8 @@ The setting needs the following:
   `stock_dpu_bmc.firmware_url`. The host
   verifies `stock_dpu_bmc.firmware_sha256` before it builds anything.
 - `mkfs.jffs2`, `unsquashfs`, `qemu-img` and PyYAML on the simulator host
-  (`mtd-utils`, `squashfs-tools`, `qemu-utils`, `python3-yaml`).
+  (`mtd-utils`, `squashfs-tools`, `qemu-utils`, `python3-yaml`), and
+  `mksquashfs` (`squashfs-tools`) with `large_writes`.
 - The site NTP server. A deploy with a stock unit turns `site_ntp_server` on
   by itself, whatever the setting says. See [Site NTP server](#site-ntp-server).
 
@@ -579,6 +579,7 @@ differently from a simulated one:
 | Redfish service | Started over `vm shell` | Started by the firmware. The host waits for its TLS endpoint, up to `DSX_SITE_STOCK_DPU_BMC_BOOT_SECONDS` (default 1200) |
 | TLS identity | Certificate read from the guest and compared with the endpoint | Certificate and key made by the host and put into the BMC's writable flash before its first boot; the endpoint must present that certificate |
 | DHCP hand-off to NICo | Guest switched to DHCP over `vm shell` | Nothing. The short bootstrap lease makes the firmware ask NICo's DHCP within minutes |
+| DPU's OOB port | Reserved a bootstrap address, which a DPU with no OS never asks for | Ignored by the bootstrap DHCP, so the DPU gets its OOB address from NICo only |
 | Current address | The bootstrap address | Found by the BMC's MAC on its OOB network (`dsx-stock-dpu-bmc-address.sh`) |
 | SSH host key rotation | Rotated over `vm shell` | Not touched |
 | DPU's installed host key | Trusted by the DPU BMC proxy after its install | Read from the DPU's console by a timer (`dsx-site-dpu-host-key.timer`) |
@@ -608,6 +609,24 @@ in observe mode and changes nothing, so answering would report an AC power
 cycle that never reached the DPU. A NICo decommission of a stock unit's host
 therefore stops at the host power cycle. Serving the cycle there needs a real
 power cut for the unit's DPU.
+
+Set `stock_dpu_bmc.start_installed: true` to install the site's pinned stock BFB on
+each selected DPU during initial site deployment. Each stock BMC streams the BFB
+through RShim once using its virtual-board configuration. Deployment waits for
+the installed disk to boot and for the guest's `bfup.service` to finish. The
+default is false and leaves the DPU disk blank for provisioning.
+The service that does this and its record of having started are in the BMC's
+writable flash. A factory reset of the BMC erases both, so the BMC does not
+install again over a DPU that has since been provisioned. With `large_writes`
+the stream goes through the patched RShim daemon in the boot flash.
+
+The installed OS asks for a lease on its OOB port as soon as it is up, which
+with this setting is before NICo leases on that network. The site's bootstrap
+DHCP therefore ignores the OOB MAC of every stock unit's DPU, with or without
+this setting. A bootstrap lease lasts 12 hours and would outlive the hand-off,
+while NICo gives the same address to another machine on the network. The DPU's
+OS has no OOB address until the network is relayed to NICo; the deployment
+reaches the DPU over `vm shell`, which does not use that network.
 
 `stock_dpu_bmc.board_power: true` gives each stock unit that power cut:
 vmctl-library's board power controller, one for the unit. Its management port

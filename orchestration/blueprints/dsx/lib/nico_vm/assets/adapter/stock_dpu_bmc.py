@@ -26,6 +26,12 @@ FLASH_SHA = "1bb372d9f5b58ec260abaabd5f5d4cb4630392e30fb955429b24402b1be5c01e"
 PACKAGE_SHA = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee"
 MIB = 1024 * 1024
 ROOTFS = 10 * MIB
+# The boot flash's rofs partition. The vendor packs it in 128 KiB blocks, which leaves no room for the BFB writer.
+ROOTFS_SIZE = 37 * MIB
+ROOTFS_BLOCK = 256 * 1024
+DAEMON = "usr/sbin/rshim"
+DOWNLOADER = "usr/bin/http-download"
+WRITER = "usr/local/libexec/bf3-bfb-writer"
 VENDOR_DOWNLOAD_SHA = "5f7f0e4e3f252658fdbd44501f9000200797e1e6a6b8a92fd60a36f6a6f66719"
 VENDOR_CURL = b'curl "${curl_options[@]}" -o "$outputPath" "$url" >>"$LOG_FILE" 2>&1 < /dev/null &'
 BATCHED_CURL = rb'''if [[ "$outputPath" =~ ^/dev/rshim[0-9]+/boot$ && -c "$outputPath" ]]; then
@@ -75,7 +81,97 @@ def patch_http_download(vendor):
     return vendor.replace(VENDOR_CURL, BATCHED_CURL)
 
 
+def listing(image, offset=0):
+    """Every entry of a SquashFS image: path -> (mode, owner, size, time, link target). Directories have no size."""
+    output = subprocess.check_output(["unsquashfs", "-o", str(offset), "-d", ".", "-lln", image],
+                                     env=dict(os.environ, TZ="UTC", LC_ALL="C"), text=True)
+    entries = {}
+    for line in output.splitlines():
+        if not re.match(r"[-dlcbps][-rwxsStT]{9} ", line):
+            continue
+        if line[0] not in "-dl":
+            raise ValueError(f"unexpected special file in the BMC root filesystem: {line}")
+        mode, owner, size, date, time, rest = line.split(None, 5)
+        path, _, target = rest.partition(" -> ")
+        entries[path[2:]] = (mode, owner, None if mode[0] == "d" else int(size), f"{date} {time}", target)
+    return entries
+
+
+def permissions(mode):
+    bits = sum(1 << (8 - index) for index, flag in enumerate(mode[1:10]) if flag in "rwxst")
+    return bits | (0o4000 if mode[3] in "sS" else 0) | (0o2000 if mode[6] in "sS" else 0) | (
+        0o1000 if mode[9] in "tT" else 0)
+
+
+def boot_flash(flash, large_writes, staging):
+    """The boot flash a stock BMC runs from.
+
+    With large writes its read-only root filesystem carries the patched vendor RShim daemon, the batching download
+    script and the BFB writer. A factory reset of the BMC erases the writable flash, so only what is in the boot
+    flash is still there for the next BFB install. Everything else in the root filesystem is kept as the vendor
+    packed it, which the listing comparison below enforces.
+    """
+    if not large_writes:
+        return flash
+    tmp = Path(staging)
+    vendor = tmp / "vendor.mtd"
+    vendor.write_bytes(flash)
+    before = listing(vendor, ROOTFS)
+    if len({entry[3] for entry in before.values()}) != 1:
+        raise ValueError("unexpected file times in the BF-26.04-8 root filesystem")
+    built = struct.unpack_from("<I", flash, ROOTFS + 8)[0]
+    root = tmp / "root"
+    subprocess.run(["unsquashfs", "-o", str(ROOTFS), "-no-xattrs", "-d", root, vendor],
+                   stdout=subprocess.DEVNULL, check=True)
+    subprocess.run([sys.executable, HERE / "patch-bf3-usb.py", root / DAEMON, tmp / "rshim"], check=True)
+    (tmp / "rshim").replace(root / DAEMON)
+    downloader = patch_http_download((root / DOWNLOADER).read_bytes())
+    (root / DOWNLOADER).write_bytes(downloader)
+    (root / WRITER).parent.mkdir()
+    subprocess.run(["go", "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w",
+                    "-o", root / WRITER, HERE / "bf3-bfb-writer.go"],
+                   env=dict(os.environ, GOOS="linux", GOARCH="arm", GOARM="7", CGO_ENABLED="0"),
+                   check=True)
+    expected = dict(before)
+    for path in (DAEMON, DOWNLOADER):
+        expected[path] = before[path][:2] + ((root / path).stat().st_size,) + before[path][3:]
+    expected[str(Path(WRITER).parent)] = before["usr/local/bin"]
+    expected[WRITER] = before[DAEMON][:2] + ((root / WRITER).stat().st_size,) + before[DAEMON][3:]
+    # The build may run without root, where an extraction keeps neither owners nor set-user-ID bits: every entry
+    # gets its owner and mode from the vendor's listing.
+    definitions = []
+    for path, (mode, owner, _, _, _) in expected.items():
+        if path == "":
+            continue
+        if any(character.isspace() for character in path):
+            raise ValueError(f"unexpected file name in the BMC root filesystem: {path!r}")
+        user, _, group = owner.partition("/")
+        definitions.append(f"{path} m {permissions(mode):o} {user} {group}\n")
+    (tmp / "owners").write_text("".join(definitions))
+    mode, owner = before[""][:2]
+    user, _, group = owner.partition("/")
+    packed = tmp / "rofs.squashfs"
+    subprocess.run(["mksquashfs", root, packed, "-noappend", "-comp", "xz", "-b", str(ROOTFS_BLOCK), "-no-xattrs",
+                    "-exports", "-no-progress", "-mkfs-time", str(built), "-all-time", str(built),
+                    "-root-mode", f"{permissions(mode):o}", "-root-uid", user, "-root-gid", group,
+                    "-pf", tmp / "owners"], stdout=subprocess.DEVNULL, check=True)
+    after = listing(packed)
+    for entries in (expected, after):
+        entries[""] = entries[""][:2]
+    if after != expected:
+        changed = sorted(path for path in expected.keys() | after.keys() if expected.get(path) != after.get(path))
+        raise ValueError("the rebuilt BMC root filesystem differs from the vendor's at: " + ", ".join(changed[:8]))
+    for path in (DAEMON, DOWNLOADER, WRITER):
+        if subprocess.check_output(["unsquashfs", "-cat", packed, path]) != (root / path).read_bytes():
+            raise ValueError(f"the rebuilt BMC root filesystem does not hold the built {path}")
+    rootfs = packed.read_bytes()
+    if len(rootfs) > ROOTFS_SIZE:
+        raise ValueError("the BMC root filesystem with the large-writes files exceeds the BF3 rofs partition")
+    return flash[:ROOTFS] + rootfs.ljust(ROOTFS_SIZE, b"\xff") + flash[ROOTFS + ROOTFS_SIZE:]
+
+
 def prepare(directory, firmware, large_writes, mac, overlay=None):
+    # large_writes names the image only: its files are in the boot flash (boot_flash), not in this writable one.
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory) as staging:
         tmp = Path(staging)
@@ -83,26 +179,6 @@ def prepare(directory, firmware, large_writes, mac, overlay=None):
         wants = cow / "etc/systemd/system/multi-user.target.wants"
         wants.mkdir(parents=True)
         (wants / "rshim.service").symlink_to("/usr/lib/systemd/system/rshim.service")
-        if large_writes:
-            daemon = cow / "usr/sbin/rshim"
-            daemon.parent.mkdir(parents=True)
-            with (tmp / "vendor").open("wb") as out:
-                subprocess.run(["unsquashfs", "-o", str(ROOTFS), "-cat", firmware, "usr/sbin/rshim"],
-                               stdout=out, check=True)
-            subprocess.run([sys.executable, HERE / "patch-bf3-usb.py", tmp / "vendor", daemon], check=True)
-            downloader = cow / "usr/bin/http-download"
-            downloader.parent.mkdir(parents=True)
-            vendor = subprocess.check_output(
-                ["unsquashfs", "-o", str(ROOTFS), "-cat", firmware, "usr/bin/http-download"])
-            downloader.write_bytes(patch_http_download(vendor))
-            downloader.chmod(0o755)
-            writer = cow / "usr/local/libexec/bf3-bfb-writer"
-            writer.parent.mkdir(parents=True)
-            subprocess.run(["go", "build", "-buildvcs=false", "-trimpath", "-ldflags=-s -w",
-                            "-o", writer, HERE / "bf3-bfb-writer.go"],
-                           env=dict(os.environ, GOOS="linux", GOARCH="arm", GOARM="7", CGO_ENABLED="0"),
-                           check=True)
-            writer.chmod(0o755)
         # Build-host umask must not restrict guest access to /etc or /usr.
         if overlay is not None:
             shutil.copytree(overlay, cow, dirs_exist_ok=True)
@@ -268,8 +344,8 @@ def build(runtime):
     directory = runtime / "stock-dpu-bmc"
     directory.mkdir(exist_ok=True)
     firmware = directory / "firmware.mtd"
-    flash = payload(config["firmware"])
     with tempfile.TemporaryDirectory(dir=directory) as staging:
+        flash = boot_flash(payload(config["firmware"]), config.get("large_writes", False), staging)
         staged = Path(staging) / firmware.name
         staged.write_bytes(flash)
         staged.replace(firmware)

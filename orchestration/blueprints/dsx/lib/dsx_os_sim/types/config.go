@@ -24,7 +24,7 @@ type Site struct {
 	RegistryTLSVerify         *bool             `yaml:"registry_tls_verify" default:"true" helptext:"Verify the registry's TLS certificate; false for a plain-HTTP local registry"`
 	ArtifactPublish           *bool             `yaml:"artifact_publish" default:"false" helptext:"Push artifacts this run builds to the registry"`
 	GitToken                  string            `yaml:"git_token" envalias:"DSX_SITE_GIT_TOKEN" secret:"true" helptext:"HTTPS token for private source repositories that a build needs"`
-	StratumRepository         string            `yaml:"stratum_repository" helptext:"InfraSim (formerly StratumSim) source repository (HTTPS) for the rack and DS9 image build; required when the registry does not have the InfraSim image; the commit is infrasim_commit, or the one in the dsx-site InfraSim lock"`
+	StratumRepository         string            `yaml:"stratum_repository" helptext:"InfraSim (formerly StratumSim) source repository (HTTPS) for the rack image build; required when the registry does not have the InfraSim image; the commit is infrasim_commit, or the one in the dsx-site InfraSim lock"`
 	StratumGitToken           string            `yaml:"stratum_git_token" envalias:"DSX_SITE_STRATUM_GIT_TOKEN" secret:"true" helptext:"HTTPS token that can read the InfraSim repository and its private Cargo dependencies; needed only when the registry does not have the InfraSim image"`
 	UbuntuSnapshotURL         string            `yaml:"ubuntu_snapshot_url" default:"https://snapshot.ubuntu.com/ubuntu" helptext:"Ubuntu snapshot service base URL: the source of every pinned Ubuntu package (the host, the guest images, the InfraSim builder image and the VMaaS worker's edk2)"`
 	UbuntuArchiveURL          string            `yaml:"ubuntu_archive_url" default:"http://archive.ubuntu.com/ubuntu" helptext:"Not used: every pinned Ubuntu package comes from ubuntu_snapshot_url. Accepted for existing configurations"`
@@ -48,7 +48,7 @@ type Site struct {
 	HostMemoryHeadroom        *bool             `yaml:"host_memory_headroom" default:"true" helptext:"Keep a free-memory reserve on the host for the guests' page faults: vm.min_free_kbytes at 3% of the host's memory (at most 8 GiB, never lowered) and vm.watermark_scale_factor 200, set before the guests start, with the clean page cache dropped; destroy restores the previous values. For hosts whose guests write enough to their disks to fill the host's memory with page cache"`
 	SiteNTPServer             *bool             `yaml:"site_ntp_server" default:"false" helptext:"Serve the simulator host's clock over NTP on the site's admin and OOB gateways, for site machines without a clock of their own. Does not adjust the host's clock"`
 	NVOSPasswordExpired       *bool             `yaml:"nvos_password_expired" default:"false" helptext:"Start the InfraSim NVLink switches (NVOS) with an expired factory admin password, as switches come from the factory. NICo 2.5 and later rotate it; earlier NICo cannot log in. Takes effect on a fresh deploy"`
-	LiteOnPowerShelves        *bool             `yaml:"lite_on_power_shelves" default:"false" helptext:"Load the InfraSim Vera Rubin power shelves of the rack and DS9 as InfraSim's Lite-On shelf type (vera-rubin-power-shelf-110kw-liteon, PMC firmware 2.3.4: a Lite-On BMC with no Systems and six power supplies), which NICo 2.5 and later ingest as power shelves. Off loads them as InfraSim's Delta shelf type (vera-rubin-power-shelf-110kw-delta, PMC firmware 3.3.8), which NICo 2.4 and later ingest by its manufacturer. Both types need InfraSim 15c39cfc or later (infrasim_commit). Takes effect on a fresh deploy"`
+	LiteOnPowerShelves        *bool             `yaml:"lite_on_power_shelves" default:"false" helptext:"Load the InfraSim Vera Rubin power shelves of the rack as InfraSim's Lite-On shelf type (vera-rubin-power-shelf-110kw-liteon, PMC firmware 2.3.4: a Lite-On BMC with no Systems and six power supplies), which NICo 2.5 and later ingest as power shelves. Off loads them as InfraSim's Delta shelf type (vera-rubin-power-shelf-110kw-delta, PMC firmware 3.3.8), which NICo 2.4 and later ingest by its manufacturer. Both types need InfraSim 15c39cfc or later (infrasim_commit). Takes effect on a fresh deploy"`
 	CSCHostOS                 string            `yaml:"csc_host_os" default:"ubuntu" helptext:"OS image of csc-host: ubuntu (the default: the site's node image) or nvke (the NVKE node OS image, built from the source pinned in the dsx-site NVKE lock, with a static management address, the node name dsx-sim-csc, a Kubernetes data volume and a kubelet pod limit of 220, for the nkectl CSC bootstrap)"`
 	NVKERepository            string            `yaml:"nvke_repository" helptext:"NVKE source repository (HTTPS) for the csc_host_os nvke image build; empty uses the repository in the dsx-site NVKE lock. No user name or token in the URL; use git_token. Not valid with csc_host_os ubuntu"`
 	HostContainer             HostContainer     `yaml:"host_container" helptext:"Run the dsx-site userland (Ubuntu 24.04) in a privileged systemd container on the host"`
@@ -69,7 +69,7 @@ const StockDPUBMCFirmwareSHA256 = "b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab
 // downloads; whichever it is must have firmware_sha256.
 type StockDPUBMC struct {
 	Units          []string `yaml:"units" helptext:"DPF units (dhs, dh, dh2, dh3) whose DPU BMC runs stock BlueField-3 BMC firmware; empty keeps every DPU BMC simulated"`
-	LargeWrites    *bool    `yaml:"large_writes" default:"true" helptext:"Use the 128 KiB USB RShim boot FIFO, the patched vendor RShim daemon and 128 KiB batched BFB downloads for faster BFB installs; false keeps the vendor daemon unchanged"`
+	LargeWrites    *bool    `yaml:"large_writes" default:"true" helptext:"Use the 128 KiB USB RShim boot FIFO, the patched vendor RShim daemon and 128 KiB batched BFB downloads for faster BFB installs. They are put into the root filesystem of the BMC's boot flash, so they outlast a factory reset of the BMC; false keeps the vendor firmware unchanged"`
 	FirmwareURL    string   `yaml:"firmware_url" helptext:"HTTPS URL of the BlueField-3 BMC firmware package (bf3-bmc-fw.fwpkg) that the simulator host downloads; used when firmware_file is empty"`
 	FirmwareSHA256 string   `yaml:"firmware_sha256" default:"b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee" helptext:"SHA-256 of the firmware package"`
 	FirmwareFile   string   `yaml:"firmware_file" path:"true" helptext:"Firmware package on the DANTE host, staged to the simulator host; takes precedence over firmware_url"`
@@ -79,6 +79,7 @@ type StockDPUBMC struct {
 	UEFIVersion      string `yaml:"uefi_version" helptext:"UEFI version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
 	BSPVersion       string `yaml:"bsp_version" helptext:"BSP version the stock units report for their DPU; empty uses the version of the stock BFB the site installs"`
 	DPUNVMeDisk      *bool  `yaml:"dpu_nvme_disk" default:"false" helptext:"Attach the disk of each stock unit's DPU as NVMe instead of virtio, the storage a BFB installer selects without a bf.cfg; false keeps the virtio disk"`
+	StartInstalled   bool   `yaml:"start_installed" default:"false" helptext:"Install the pinned stock BFB on each selected DPU before provisioning"`
 	BoardPower       *bool  `yaml:"board_power" default:"false" helptext:"Give each stock unit vmctl-library's board power controller, with which its host BMC power cycles the host, the DPU and the DPU BMC together for an AC power cycle; false leaves the host BMC rejecting that cycle"`
 }
 
@@ -109,6 +110,9 @@ func (s StockDPUBMC) Validate() error {
 			return fmt.Errorf("stock_dpu_bmc.units: %q is named twice", unit)
 		}
 		seen[unit] = true
+	}
+	if s.StartInstalled && (!s.Enabled() || s.RShimImage != "") {
+		return fmt.Errorf("stock_dpu_bmc.start_installed requires stock units and a source-built RShim with default_config")
 	}
 	if !s.Enabled() {
 		return nil
@@ -170,7 +174,7 @@ func (s Site) NVOSPasswordExpiredEnabled() bool {
 	return s.NVOSPasswordExpired != nil && *s.NVOSPasswordExpired
 }
 
-// LiteOnPowerShelvesEnabled reports whether the rack and DS9 load their power shelves as InfraSim's Lite-On shelf type.
+// LiteOnPowerShelvesEnabled reports whether the rack loads its power shelves as InfraSim's Lite-On shelf type.
 func (s Site) LiteOnPowerShelvesEnabled() bool {
 	return s.LiteOnPowerShelves != nil && *s.LiteOnPowerShelves
 }
