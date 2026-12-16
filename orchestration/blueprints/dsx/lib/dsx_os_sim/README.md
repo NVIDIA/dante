@@ -11,7 +11,7 @@ over SSH and runs its stages as root. The site has these parts:
 - Common Services and Data Hall Services.
 - Two data hall units with DPF-managed BlueField-3 DPUs.
 - The VMaaS worker.
-- One InfraSim rack and the DS9 racks.
+- One InfraSim rack.
 
 The tasks `deploy-dsx-site`, `validate-dsx-site`, `validate-dsx-site-host` and
 `destroy-dsx-site` use the `Client` in `client.go`. The shared host settings
@@ -26,7 +26,7 @@ these trees:
 | --- | --- | --- |
 | `dsx-site.sh`, `catalog.sh`, `validate-host.sh` | `assets/` | Stage runner, artifact catalog, host check |
 | `host-container/` | `assets/host-container/` | `Containerfile` and `host-container.sh` for host container mode |
-| `site/` | `assets/site/` | Simulator scripts, patches, package locks, image locks, stack YAML, `rack-sim/`, `ds9/`, `nvke/` (csc-host on the NVKE node OS) |
+| `site/` | `assets/site/` | Simulator scripts, patches, package locks, image locks, stack YAML, `rack-sim/`, `nvke/` (csc-host on the NVKE node OS) |
 | `dante/nico-local/` | `pkg/dsx/nico_vm` (`NICoLocalAssets()`) | DANTE's in-tree nico-local tree: the BMC runtime and the `vm-bmc-mock` adapter |
 
 The archive gives mode `0755` to `*.sh`, `*.py` and extension-less files that
@@ -105,8 +105,7 @@ argument, runs these stages:
 10. `tpm_ca`
 11. `topology`
 12. `rack`
-13. `ds9`
-14. `acceptance`
+13. `acceptance`
 
 Some stages write a marker keyed by the asset digest. These stages skip their
 work on a later run with the same digest. `markers/vm-source` records the vmctl
@@ -120,13 +119,15 @@ previous pins. `acceptance` publishes the site's access and writes the
 Two stages are not part of `all`:
 
 - `health` runs the site health checks. It fails when `bringup-complete` is
-  missing. It repeats the rack and DS9 checks for each of those stages that ran
-  on the host, and reports a stage that did not run. Each run runs every
-  site check.
-- `destroy` stops what this simulator owns: the rack and DS9 services, its
+  missing. It repeats the rack check when the `rack` stage ran on the host,
+  and reports a `rack` stage that did not run. Each run runs every site check.
+- `destroy` stops what this simulator owns: the rack service, its
   stacks, and QEMU processes that run from its state directory. Other guests of
   the operator are left alone. When everything has stopped, it removes the
-  topology, rack, DS9 and `bringup-complete` markers. With
+  topology, rack and `bringup-complete` markers. On a host that an earlier
+  version deployed with the DS9 racks, it also stops the `dsx-site-ds9`
+  service, removes its unit, command, scripts and state, and removes the DS9
+  marker. With
   `DSX_SITE_PURGE=true`, it then stops the operator's VM daemon and deletes
   `<work_dir>/dsx-site`. It fails, and keeps the markers and the state, when
   something is still running or when the VM daemon serves other guests.

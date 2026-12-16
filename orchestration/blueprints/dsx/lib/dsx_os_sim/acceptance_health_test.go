@@ -15,7 +15,7 @@ import (
 var siteChecks = []string{"dsx-site-health-check.sh", "check-dsx-host-ssh-auth.sh", "check-dsx-nvke-csc-host.sh",
 	"check-dsx-new-hardware-contracts.sh", "configure-dsx-bmc-auth.sh"}
 
-// checkHarness is the revision harness without the rack and DS9 stages.
+// checkHarness is the revision harness without the rack stage, and without the DS9 marker of an earlier version.
 func checkHarness(t *testing.T) (*destroyHarness, string) {
 	t.Helper()
 	h, library := revisionHarness(t)
