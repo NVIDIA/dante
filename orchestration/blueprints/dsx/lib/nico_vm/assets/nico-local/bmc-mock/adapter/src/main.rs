@@ -294,8 +294,9 @@ impl Args {
 
     /// The drives upstream's libvirt launcher configures, at the shim's targets.
     /// A host has the OS CD and the configuration drive; a DPU has only the latter.
-    /// A host's configuration drive is a USB stick, as on hosts whose BMC mounts
-    /// an installer's seed image over USB beside the OS CD; a DPU's is a CD.
+    /// A Supermicro X13 host's configuration drive is a USB stick, as on servers
+    /// whose BMC mounts an installer's seed image over USB beside the OS CD; every
+    /// other configuration drive is a CD, as before that profile existed.
     /// The guest sees a disk either way: the shim presents every medium as one.
     fn virtual_media(&self) -> (Vec<VirtualMediaDeviceConfig>, BTreeMap<String, String>) {
         let drive = |id: &'static str, name: &'static str, media_types: &[&'static str]| {
@@ -310,6 +311,10 @@ impl Args {
         if self.machine_role == MachineRole::Host {
             devices.push(drive("Cd", "Operating System Virtual CD", &["CD", "DVD"]));
             targets.insert("Cd".to_owned(), "sdb".to_owned());
+        }
+        if self.machine_role == MachineRole::Host
+            && matches!(self.hardware_profile, HardwareType::SupermicroX13)
+        {
             devices.push(drive("ConfigCd", "Configuration Virtual USB", &["USBStick"]));
         } else {
             devices.push(drive("ConfigCd", "Configuration Virtual CD", &["CD", "DVD"]));

@@ -450,10 +450,11 @@ async fn dpu_firmware_and_media_follow_the_machine_role() {
         "--dpu-nic-firmware",
         "test-nic",
     ];
-    // A host's configuration drive is a USB stick beside the OS CD; a DPU's is a CD.
+    // Only a Supermicro X13 host's configuration drive is a USB stick; this HPE
+    // host's is a CD beside the OS CD, and a DPU's is a CD.
     let cd = &["CD", "DVD"][..];
     for (role, drives) in [
-        ("host", &[("Cd", cd), ("ConfigCd", &["USBStick"][..])][..]),
+        ("host", &[("Cd", cd), ("ConfigCd", cd)][..]),
         ("dpu", &[("ConfigCd", cd)][..]),
     ] {
         let mut options = firmware.to_vec();
@@ -997,5 +998,37 @@ async fn chassis_serial_replaces_the_mac_derived_serial() {
             .is_err(),
             "{invalid:?}"
         );
+    }
+}
+
+#[test]
+fn only_a_supermicro_x13_host_has_a_usb_configuration_drive() {
+    let directory = tempfile::tempdir().unwrap();
+    let config_media = |options: &[&str]| {
+        let (devices, _) = args(options, directory.path()).virtual_media();
+        devices
+            .into_iter()
+            .find(|device| device.id == "ConfigCd")
+            .unwrap()
+            .media_types
+            .into_iter()
+            .map(|media| media.into_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        config_media(&["--hardware-profile", "supermicro_x13"]),
+        ["USBStick"]
+    );
+    for options in [
+        &["--hardware-profile", "hpe_proliant_dl380a_gen11"][..],
+        &["--hardware-profile", "generic_ami"][..],
+        &[
+            "--machine-role",
+            "dpu",
+            "--hardware-profile",
+            "supermicro_x13",
+        ][..],
+    ] {
+        assert_eq!(config_media(options), ["CD", "DVD"], "{options:?}");
     }
 }
