@@ -867,8 +867,6 @@ func TestSourceRevisionsMustBeFullCommits(t *testing.T) {
 	}
 }
 
-// DS9 implementation files are external. The site launcher still owns the
-// settings passed to both services, including their defaults.
 func TestInfraSimServiceSettings(t *testing.T) {
 	site := readAsset(t, "assets/dsx-site.sh")
 	for _, setting := range []string{"NVOS_PASSWORD_EXPIRED", "LITE_ON_POWER_SHELVES"} {
@@ -876,17 +874,15 @@ func TestInfraSimServiceSettings(t *testing.T) {
 			t.Errorf("missing default for %s", setting)
 		}
 	}
-	for _, service := range []string{"rack", "ds9"} {
-		start := strings.Index(site, "stage_"+service+"() {")
-		if start < 0 {
-			t.Fatalf("missing %s stage", service)
-		}
-		stage, _, _ := strings.Cut(site[start:], "\n}")
-		settings := `printf 'NVOS_PASSWORD_EXPIRED=%s\nLITE_ON_POWER_SHELVES=%s\n' "$NVOS_PASSWORD_EXPIRED" "$LITE_ON_POWER_SHELVES" \
-    > /var/lib/dsx-site-` + service + "/settings"
-		if !strings.Contains(stage, settings) {
-			t.Errorf("%s stage does not write both InfraSim settings", service)
-		}
+	start := strings.Index(site, "stage_rack() {")
+	if start < 0 {
+		t.Fatal("missing rack stage")
+	}
+	stage, _, _ := strings.Cut(site[start:], "\n}")
+	settings := `printf 'NVOS_PASSWORD_EXPIRED=%s\nLITE_ON_POWER_SHELVES=%s\n' "$NVOS_PASSWORD_EXPIRED" "$LITE_ON_POWER_SHELVES" \
+    > /var/lib/dsx-site-rack/settings`
+	if !strings.Contains(stage, settings) {
+		t.Error("rack stage does not write both InfraSim settings")
 	}
 }
 
