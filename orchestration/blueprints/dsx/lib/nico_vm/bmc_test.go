@@ -10,7 +10,7 @@ import (
 )
 
 func TestBMCSourceConfiguration(t *testing.T) {
-	const revision = "018bb3322d3c9cb58622e1cf01f0515e149f506e"
+	const revision = "a2cad48adaea511f408e35746216bd52164038f8"
 	for _, tc := range []struct {
 		name   string
 		source BMCSourceConfig

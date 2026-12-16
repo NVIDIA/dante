@@ -93,6 +93,14 @@ with Rust 1.100.0, so the Containerfile's toolchain image moved to the digest
 its bmc-mock Dockerfile uses, and `Cargo.lock.patch` was regenerated for its
 `Cargo.lock`.
 
+The default source moved again on 2026-12-16 to commit
+`a2cad48adaea511f408e35746216bd52164038f8` (infra-controller #10317). It adds
+the `supermicro_x13` host profile that csc-host's BMC runs, reports the boot
+override as `Disabled` when none is set, boots `UsbCd`, and answers a virtual
+media insert once the image is queued, fetching it again when the host resets.
+Those virtual media changes apply to every host profile. The toolchain image
+is unchanged, and `Cargo.lock.patch` was regenerated for its `Cargo.lock`.
+
 The adapter can also serve that cycle, and a Redfish `FullPowerCycle`, with
 a board power attachment: `--board-power`, which `nico-local/bmc/run-bmc.sh`
 passes when the host BMC's machine has vmctl-library's board power controller
@@ -146,8 +154,9 @@ On 2026-12-10 the adapter gained `--chassis-serial`, which vmctl-library's
 copy does not have. It replaces the serial bmc-mock derives from the BMC's MAC
 address with the configured one, which Redfish reports as the host's system and
 chassis `SerialNumber`; the host's DPUs keep their serials. Only a host-role BMC
-with the `hpe_proliant_dl380a_gen11` profile accepts it, the profile whose
-system and chassis both report that serial; other profiles and DPU BMCs, whose
+with the `hpe_proliant_dl380a_gen11` or `supermicro_x13` profile accepts
+it, the profiles whose system and chassis both report that serial; other
+profiles and DPU BMCs, whose
 serial must match their host's inventory, refuse it at startup.
 `nico-local/bmc/run-bmc.sh` passes it only when `BMC_CHASSIS_SERIAL` is set,
 so a BMC without the setting reports the serial it did before.

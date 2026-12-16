@@ -450,9 +450,12 @@ async fn dpu_firmware_and_media_follow_the_machine_role() {
         "--dpu-nic-firmware",
         "test-nic",
     ];
+    // Only a Supermicro X13 host's configuration drive is a USB stick; this HPE
+    // host's is a CD beside the OS CD, and a DPU's is a CD.
+    let cd = &["CD", "DVD"][..];
     for (role, drives) in [
-        ("host", &["Cd", "ConfigCd"][..]),
-        ("dpu", &["ConfigCd"][..]),
+        ("host", &[("Cd", cd), ("ConfigCd", cd)][..]),
+        ("dpu", &[("ConfigCd", cd)][..]),
     ] {
         let mut options = firmware.to_vec();
         options.extend_from_slice(&["--machine-role", role]);
@@ -494,7 +497,19 @@ async fn dpu_firmware_and_media_follow_the_machine_role() {
                     .to_owned()
             })
             .collect();
-        assert_eq!(members, drives, "{role}");
+        let ids: Vec<_> = drives.iter().map(|(id, _)| *id).collect();
+        assert_eq!(members, ids, "{role}");
+        for (id, media_types) in drives {
+            let (status, drive) = bmc
+                .request(
+                    "GET",
+                    &format!("{}/VirtualMedia/{id}", bmc.system().await),
+                    json!({}),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{role} {id}");
+            assert_eq!(drive["MediaTypes"], json!(media_types), "{role} {id}");
+        }
         bmc.stop().await;
     }
 
@@ -913,43 +928,40 @@ async fn hpe_factory_reset_restores_the_account_and_raises_the_saved_reset_count
     );
 }
 
-/// `--chassis-serial` is the serial an HPE host BMC's Redfish system and chassis
-/// report, such as its VM's SMBIOS serial. Without it the serial stays derived
-/// from the BMC's MAC address, and the host's DPUs keep theirs either way.
+/// `--chassis-serial` is the serial an HPE or Supermicro host BMC's Redfish system
+/// and chassis report, such as its VM's SMBIOS serial. Without it the serial stays
+/// derived from the BMC's MAC address, and the host's DPUs keep theirs either way.
 #[tokio::test]
 async fn chassis_serial_replaces_the_mac_derived_serial() {
     const SERIAL: &str = "DSX-CSC-0001";
-    let host = [
-        "--hardware-profile",
-        "hpe_proliant_dl380a_gen11",
-        "--dpu-count",
-        "1",
-    ];
-    let configured = [&host[..], &["--chassis-serial", SERIAL]].concat();
     let directory = tempfile::tempdir().unwrap();
     let host_info = |options: &[&str]| match args(options, directory.path()).machine_info().unwrap()
     {
         MachineInfo::Host(host) => host,
         MachineInfo::Dpu(_) => panic!("{options:?}: not a host"),
     };
-    let default = host_info(&host);
-    assert_eq!(
-        default.serial,
-        default.bmc_mac_address.to_string().replace(':', "")
-    );
-    let overridden = host_info(&configured);
-    assert_eq!(overridden.serial, SERIAL);
-    assert_eq!(overridden.bmc_mac_address, default.bmc_mac_address);
-    assert_eq!(overridden.dpus.len(), 1);
-    assert_eq!(overridden.dpus[0].serial, default.dpus[0].serial);
+    for profile in ["hpe_proliant_dl380a_gen11", "supermicro_x13"] {
+        let host = ["--hardware-profile", profile, "--dpu-count", "1"];
+        let configured = [&host[..], &["--chassis-serial", SERIAL]].concat();
+        let default = host_info(&host);
+        assert_eq!(
+            default.serial,
+            default.bmc_mac_address.to_string().replace(':', "")
+        );
+        let overridden = host_info(&configured);
+        assert_eq!(overridden.serial, SERIAL);
+        assert_eq!(overridden.bmc_mac_address, default.bmc_mac_address);
+        assert_eq!(overridden.dpus.len(), 1);
+        assert_eq!(overridden.dpus[0].serial, default.dpus[0].serial);
 
-    let bmc = Fixture::start(&configured).await;
-    for path in ["/redfish/v1/Systems/1", "/redfish/v1/Chassis/1"] {
-        let (status, body) = bmc.request("GET", path, json!({})).await;
-        assert_eq!(status, StatusCode::OK, "{path}");
-        assert_eq!(body["SerialNumber"], SERIAL, "{path}");
+        let bmc = Fixture::start(&configured).await;
+        for path in ["/redfish/v1/Systems/1", "/redfish/v1/Chassis/1"] {
+            let (status, body) = bmc.request("GET", path, json!({})).await;
+            assert_eq!(status, StatusCode::OK, "{profile} {path}");
+            assert_eq!(body["SerialNumber"], SERIAL, "{profile} {path}");
+        }
+        bmc.stop().await;
     }
-    bmc.stop().await;
 
     // A DPU BMC, and host profiles whose system or chassis reports another
     // serial, refuse it before the BMC starts.
@@ -986,5 +998,37 @@ async fn chassis_serial_replaces_the_mac_derived_serial() {
             .is_err(),
             "{invalid:?}"
         );
+    }
+}
+
+#[test]
+fn only_a_supermicro_x13_host_has_a_usb_configuration_drive() {
+    let directory = tempfile::tempdir().unwrap();
+    let config_media = |options: &[&str]| {
+        let (devices, _) = args(options, directory.path()).virtual_media();
+        devices
+            .into_iter()
+            .find(|device| device.id == "ConfigCd")
+            .unwrap()
+            .media_types
+            .into_iter()
+            .map(|media| media.into_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        config_media(&["--hardware-profile", "supermicro_x13"]),
+        ["USBStick"]
+    );
+    for options in [
+        &["--hardware-profile", "hpe_proliant_dl380a_gen11"][..],
+        &["--hardware-profile", "generic_ami"][..],
+        &[
+            "--machine-role",
+            "dpu",
+            "--hardware-profile",
+            "supermicro_x13",
+        ][..],
+    ] {
+        assert_eq!(config_media(options), ["CD", "DVD"], "{options:?}");
     }
 }

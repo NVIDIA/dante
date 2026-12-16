@@ -35,6 +35,14 @@ The host BMCs force a Redfish `GracefulRestart` that their host does not
 complete in 4 minutes, for example when the host waits at its UEFI shell
 after a failed network boot. The DPU BMCs do not.
 
+The host BMCs are bmc-mock BMCs. csc-host's BMC uses the `supermicro_x13`
+profile, as a production CSC is a Supermicro X13 rack server. Its system,
+manager and chassis IDs are `1`, its chassis reports the host's serial, and its
+configuration drive is a USB stick beside the OS CD, so a Supermicro
+reinstall flow can boot the OS CD as `UsbCd`. The DHS and data hall host BMCs
+use the `hpe_proliant_dl380a_gen11` profile. Their configuration drive is a
+CD.
+
 Some stages write a marker keyed by the asset SHA-256. A later run with the
 same assets skips the work of these stages. The `acceptance` stage marks the
 bring-up as complete.
