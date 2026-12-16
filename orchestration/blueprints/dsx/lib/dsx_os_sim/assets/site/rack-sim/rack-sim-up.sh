@@ -69,7 +69,7 @@ if ! podman container exists rack-sim; then
   # writable volumes owned by that user (:U), as DANTE mounts /app/traces.
   # With nvos_password_expired, NVOS switches start with an expired factory admin password, as on hardware: an SSH
   # login as admin gets the password-change dialogue that RMS's factory-password recovery (NICo 2.5 and later)
-  # answers. The variable has the image's name, as the Forge store variable in ds9-up.sh: both names are set.
+  # answers. The variable has the image's name: both names are set.
   expired=()
   [[ ${RACK_SIM_NVOS_PASSWORD_EXPIRED:-false} != true ]] ||
     expired=(-e STRATUMSIM_NVOS_ADMIN_PASSWORD_EXPIRED=1 -e INFRASIM_NVOS_ADMIN_PASSWORD_EXPIRED=1)
