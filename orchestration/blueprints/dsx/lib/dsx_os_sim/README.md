@@ -124,10 +124,7 @@ Two stages are not part of `all`:
 - `destroy` stops what this simulator owns: the rack service, its
   stacks, and QEMU processes that run from its state directory. Other guests of
   the operator are left alone. When everything has stopped, it removes the
-  topology, rack and `bringup-complete` markers. On a host that an earlier
-  version deployed with the DS9 racks, it also stops the `dsx-site-ds9`
-  service, removes its unit, command, scripts and state, and removes the DS9
-  marker. With
+  topology, rack and `bringup-complete` markers. With
   `DSX_SITE_PURGE=true`, it then stops the operator's VM daemon and deletes
   `<work_dir>/dsx-site`. It fails, and keeps the markers and the state, when
   something is still running or when the VM daemon serves other guests.

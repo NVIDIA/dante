@@ -11,16 +11,12 @@ SPDX-License-Identifier: Apache-2.0
 task stages the assets and runs `dsx-site.sh destroy`. The `destroy` stage does
 these steps:
 
-1. Stop and disable the `dsx-site-rack` service. On a host that an earlier
-   version deployed with the DS9 racks, also stop the `dsx-site-ds9` service
-   and remove its unit, its `dsx-site-ds9` command, its scripts and its
-   state.
+1. Stop and disable the `dsx-site-rack` service.
 2. Stop each VM stack of the simulator.
 3. Stop QEMU processes of `operator` that still run from the simulator's state
    directory. Other guests of `operator` are not touched.
 4. Check that the services and the guests have stopped.
-5. Remove the topology and rack markers and the bring-up completion marker,
-   and the DS9 marker of an earlier version.
+5. Remove the topology and rack markers and the bring-up completion marker.
 6. With `purge: true`, stop the VM daemon of `operator` and delete
    `<work_dir>/dsx-site`.
 

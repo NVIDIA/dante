@@ -46,8 +46,7 @@ func newDestroyHarness(t *testing.T, systemctl string) *destroyHarness {
 		}
 		h.write(filepath.Join(dir, "assets", name), string(content))
 	}
-	// ds9-deployed is the marker of the DS9 racks that an earlier version deployed.
-	for _, marker := range []string{"topology-abc", "bringup-complete", "rack-deployed", "ds9-deployed"} {
+	for _, marker := range []string{"topology-abc", "bringup-complete", "rack-deployed"} {
 		h.write(filepath.Join(dir, "work/dsx-site/markers", marker), "")
 	}
 	h.write(filepath.Join(dir, "work/dsx-site/source/dante-nico-vm/nico-local/dsx-site-roles/stack-csc.yaml"), "")
@@ -200,11 +199,10 @@ esac
 }
 
 // The followers of a site with stock DPU BMC firmware and the pending boot replay keep running the operator's vm: the
-// teardown stops and removes them before the stacks go down, and leaves a host without them alone. The same holds for
-// the unit of the DS9 racks, which only a host that an earlier version deployed has.
+// teardown stops and removes them before the stacks go down, and leaves a host without them alone.
 func TestDestroyRemovesTheFollowerUnits(t *testing.T) {
 	all := []string{"dsx-dpu-power-follow.service", "dsx-site-dpu-host-key.timer", "dsx-site-dpu-host-key.service",
-		"dsx-site-pending-boot-replay.timer", "dsx-site-pending-boot-replay.service", "dsx-site-ds9.service"}
+		"dsx-site-pending-boot-replay.timer", "dsx-site-pending-boot-replay.service"}
 	for _, test := range []struct {
 		name      string
 		installed []string
@@ -214,10 +212,8 @@ func TestDestroyRemovesTheFollowerUnits(t *testing.T) {
 	}{
 		{"all installed", all, "", true, false},
 		{"none installed", nil, "", true, false},
-		{"only the replay", all[3:5], "", true, false},
-		{"only the DS9 racks of an earlier version", all[5:], "", true, false},
+		{"only the replay", all[3:], "", true, false},
 		{"a follower does not stop", all, "dsx-dpu-power-follow.service", true, true},
-		{"the DS9 racks of an earlier version do not stop", all, "dsx-site-ds9.service", true, true},
 		{"no vm binary", all, "", false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -244,22 +240,12 @@ exit 0
 			for _, unit := range test.installed {
 				h.write(filepath.Join(units, unit), "")
 			}
-			// What an earlier version installed for the DS9 racks, next to their unit.
-			ds9Root := filepath.Join(h.root, "ds9-root")
-			ds9Files := []string{"usr/local/bin/dsx-site-ds9", "usr/local/lib/dsx-site-ds9/ds9-up.sh", "var/lib/dsx-site-ds9/image"}
-			for _, name := range ds9Files {
-				if err := os.MkdirAll(filepath.Dir(filepath.Join(ds9Root, name)), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				h.write(filepath.Join(ds9Root, name), "")
-			}
 			command := exec.Command("bash", filepath.Join(h.root, "assets/dsx-site.sh"), "destroy")
 			command.Env = []string{
 				"PATH=" + h.stubs + ":" + os.Getenv("PATH"),
 				"DSX_SITE_WORK_DIR=" + filepath.Join(h.root, "work"), "DSX_SITE_INPUTS_DIR=" + filepath.Join(h.root, "inputs"),
 				"DSX_SITE_ASSETS_DIR=" + filepath.Join(h.root, "assets"), "DSX_SITE_ASSETS_SHA256=abc",
 				"DSX_SITE_OPERATOR=operator", "DSX_SITE_PURGE=false", "DSX_SITE_SYSTEMD_DIR=" + units,
-				"DSX_SITE_DS9_ROOT=" + ds9Root,
 			}
 			output, err := command.CombinedOutput()
 			if (err != nil) != test.wantErr {
@@ -290,18 +276,10 @@ exit 0
 					t.Errorf("%s was not removed:\n%s", unit, output)
 				}
 			}
-			// The files of the DS9 racks go with their unit, and only once it has stopped.
-			ds9Stopped := strings.Contains(" "+strings.Join(test.installed, " ")+" ", " dsx-site-ds9.service ") &&
-				test.active != "dsx-site-ds9.service"
-			for _, name := range []string{"usr/local/bin/dsx-site-ds9", "usr/local/lib/dsx-site-ds9", "var/lib/dsx-site-ds9"} {
-				if _, statErr := os.Stat(filepath.Join(ds9Root, name)); (statErr != nil) != ds9Stopped {
-					t.Errorf("%s: removed %t, with the DS9 unit stopped %t:\n%s", name, statErr != nil, ds9Stopped, output)
-				}
-			}
 			if reloaded := strings.Contains(log, "systemctl daemon-reload"); reloaded != (len(test.installed) > 0) {
 				t.Errorf("systemd reloaded: %t, with %d units installed:\n%s", reloaded, len(test.installed), log)
 			}
-			if h.exists("markers/bringup-complete") != test.wantErr || h.exists("markers/ds9-deployed") != test.wantErr {
+			if h.exists("markers/bringup-complete") != test.wantErr {
 				t.Errorf("the markers are kept only when the teardown fails (error %t):\n%s", test.wantErr, output)
 			}
 		})

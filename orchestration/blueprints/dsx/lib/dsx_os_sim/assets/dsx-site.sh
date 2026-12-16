@@ -1970,16 +1970,12 @@ stop_site_qemus() {
 # the markers and the state, so that the teardown can be repeated.
 stage_destroy() {
   local manifest unit failed=0 purge=${DSX_SITE_PURGE:-false}
-  local unit_dir=${DSX_SITE_SYSTEMD_DIR:-/etc/systemd/system} reload=false ds9_root=${DSX_SITE_DS9_ROOT:-}
+  local unit_dir=${DSX_SITE_SYSTEMD_DIR:-/etc/systemd/system} reload=false
   # The followers of the units on stock DPU BMC firmware and the pending boot replay run the operator's vm for this
   # simulator's machines, on a timer or all the time. Stop and remove them before the stacks go down; a timer goes
   # before its service. A host that never had one has no unit file and is not touched.
-  # dsx-site-ds9.service is the unit of the DS9 racks, which this simulator no longer deploys: a host that an earlier
-  # version deployed can still run it. Its stop removes those racks with the scripts that the earlier deploy
-  # installed; then the unit, its command, its scripts and its state go too, so that nothing on the host says that it
-  # has DS9 racks.
   for unit in dsx-dpu-power-follow.service dsx-site-dpu-host-key.timer dsx-site-dpu-host-key.service \
-    dsx-site-pending-boot-replay.timer dsx-site-pending-boot-replay.service dsx-site-ds9.service; do
+    dsx-site-pending-boot-replay.timer dsx-site-pending-boot-replay.service; do
     [[ -e $unit_dir/$unit ]] || continue
     systemctl disable --now "$unit" >/dev/null 2>&1 || log "could not disable $unit"
     if systemctl is-active --quiet "$unit" || ! rm -f -- "$unit_dir/$unit"; then
@@ -1987,10 +1983,6 @@ stage_destroy() {
       failed=1
       continue
     fi
-    [[ $unit != dsx-site-ds9.service ]] ||
-      rm -rf -- "$ds9_root/usr/local/bin/dsx-site-ds9" "$ds9_root/usr/local/lib/dsx-site-ds9" \
-        "$ds9_root/var/lib/dsx-site-ds9" ||
-      log "could not remove the files of the DS9 racks"
     reload=true
   done
   [[ $reload != true ]] || systemctl daemon-reload || log "could not reload the systemd units"
@@ -2044,8 +2036,7 @@ stage_destroy() {
   disable_host_ksm || log "could not turn off the host's KSM"
   disable_host_memory_headroom ||
     fail "could not restore the host's memory settings; the marker is kept, repeat destroy after fixing the cause"
-  # ds9-deployed: the marker of the DS9 racks of an earlier version.
-  rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete" "$MARKERS/rack-deployed" "$MARKERS/ds9-deployed"
+  rm -f -- "$MARKERS"/topology-* "$MARKERS/bringup-complete" "$MARKERS/rack-deployed"
   if [[ $purge == true ]]; then
     rm -rf -- "${WORK_DIR:?}/$TYPE_NAME"
     log "removed $WORK_DIR/$TYPE_NAME"
