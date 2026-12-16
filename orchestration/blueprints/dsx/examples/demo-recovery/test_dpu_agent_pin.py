@@ -3,7 +3,6 @@
 
 """Exercise the shipped DPF verifier's image checks against Kubernetes responses."""
 from pathlib import Path
-import importlib.util
 import json
 import os
 import shutil
@@ -14,7 +13,6 @@ import unittest
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / 'src/dante/pkg/dsx/nico_vm/assets/reference/examples/nico-local-dpf/verify-dpf.sh'
 SELECTOR = ROOT / 'src/dante/pkg/dsx/nico_dpf/assets/dpu/ready-service-nodes.jq'
-ADAPTER = ROOT / 'src/dante/pkg/dsx/nico_vm/assets/adapter/configure.py'
 
 
 class AgentImagePinTests(unittest.TestCase):
@@ -32,13 +30,9 @@ class AgentImagePinTests(unittest.TestCase):
                                'containerStatuses': [{'name': image, 'ready': ready}]}})
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            shutil.copy2(SCRIPT, directory / SCRIPT.name)
-            spec = importlib.util.spec_from_file_location('dpf_configure', ADAPTER)
-            adapter = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(adapter)
-            adapter.configure_service_verifier(directory)
-            script = (directory / SCRIPT.name).read_text()
-            checks = script[script.index('expected_images='):script.index('\nagent_pods=')]
+            script = SCRIPT.read_text()
+            start = script.index('expected_images=')
+            checks = script[start:script.index('\nVM_BIN=', start)]
             (directory / 'dpu').mkdir()
             shutil.copy2(SELECTOR, directory / 'dpu/ready-service-nodes.jq')
             fixture = directory / 'pods.json'

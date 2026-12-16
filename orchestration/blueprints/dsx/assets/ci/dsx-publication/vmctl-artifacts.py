@@ -4,7 +4,11 @@
 """Publish immutable bundle aliases for the vmctl artifact catalog."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import gzip
 import hashlib
+import shutil
+import tarfile
+import tempfile
 import importlib.util
 import json
 from pathlib import Path
@@ -103,7 +107,7 @@ def verify_build(root, repository, architecture):
         raise ValueError("All source-supported native device packages must be built")
     for entry in devices:
         metadata = entry["metadata"]
-        key_hex(metadata["build_input_hash"])
+        key_hex(entry["digest"])
         if metadata["platform"]["architecture"] != architecture:
             raise ValueError("Native device architecture does not match its build host")
         library = root / "state/device-packages" / key_hex(entry["digest"]) / "device.so"
@@ -147,7 +151,7 @@ def inventory(root, repository, tag):
         if metadata["platform"]["architecture"] != host_arch or not DIGEST.fullmatch(device["digest"]):
             raise ValueError("Native device package metadata is invalid")
         names.add(metadata["name"])
-        add("devices", metadata["build_input_hash"], name=metadata["name"],
+        add("devices", metadata.get("build_input_hash", device["digest"]), name=metadata["name"],
             platform="linux/" + host_arch, expected_digest=device["digest"])
     if names != set(catalog):
         raise ValueError("Native device packages must match the source-supported catalog")
@@ -183,8 +187,7 @@ def inventory(root, repository, tag):
     for directory in sorted((root / "state/dante-helper-cache").iterdir()):
         if directory.is_symlink() or not directory.is_dir():
             raise ValueError("Unexpected helper cache entry")
-        # helper-cache.sh uses the complete `vm artifacts key` output as the
-        # directory name, including its sha256: prefix.
+        # The cache directory uses the full SHA-256 key, including its prefix.
         key = key_hex(directory.name)
         binary = directory / "binary"
         checksum = directory / "content.sha256"
@@ -207,7 +210,7 @@ def inventory(root, repository, tag):
     add("native-qemu", key, **runtime)
     if host_arch == "amd64":
         disks = json.loads((root / "reports/blank-disks.json").read_text())
-        if {disk["name"] for disk in disks} != {"legacy-blank-host", "legacy-dpu-target", "dpf-dpu-target", "dpf-host-amd64", "dpf-host-arm64"}:
+        if {disk["name"] for disk in disks} not in ({"dpf-host-arm64"}, {"legacy-blank-host", "legacy-dpu-target", "dpf-dpu-target", "dpf-host-amd64", "dpf-host-arm64"}):
             raise ValueError("The complete standalone blank-disk catalog is required")
         for disk in disks:
             disk = dict(disk)
@@ -286,6 +289,131 @@ def alias_all(registry, entries):
         return list(executor.map(registry.alias, entries))
 
 
+def directory_layout(directory, layout, kind, key, arch):
+    """Write a deterministic single-layer OCI image readable by fetch-vmctl."""
+    blobs = layout / "blobs/sha256"
+    blobs.mkdir(parents=True)
+    media = "application/vnd.oci.image."
+
+    def descriptor(path, suffix):
+        digest = file_digest(path)
+        size = path.stat().st_size
+        path.rename(blobs / digest)
+        return {"mediaType": media + suffix, "digest": "sha256:" + digest, "size": size}
+
+    def document(value, suffix):
+        path = layout / "document"
+        path.write_text(json.dumps(value, sort_keys=True, separators=(",", ":")))
+        return descriptor(path, suffix)
+
+    raw = layout / "archive.tar"
+    with tarfile.open(raw, "w") as archive:
+        for path in sorted(directory.rglob("*")):
+            if path.is_dir() and not path.is_symlink():
+                continue
+            if path.is_symlink() and (kind != "native-qemu" or path.readlink().is_absolute()
+                                      or not path.resolve(strict=True).is_relative_to(directory)):
+                raise ValueError("Unsafe artifact symlink")
+            info = archive.gettarinfo(str(path), path.relative_to(directory).as_posix())
+            info.uid = info.gid = info.mtime = 0
+            info.uname = info.gname = ""
+            if info.isreg():
+                info.mode = 0o755 if info.mode & 0o111 else 0o644
+                with path.open("rb") as stream:
+                    archive.addfile(info, stream)
+            elif info.issym():
+                archive.addfile(info)
+            else:
+                raise ValueError("Unsupported artifact file")
+    diff = file_digest(raw)
+    layer = layout / "layer"
+    with raw.open("rb") as source, layer.open("wb") as dest, gzip.GzipFile(filename="", fileobj=dest, mode="wb", mtime=0) as out:
+        shutil.copyfileobj(source, out)
+    labels = {"io.vm.artifact.schema": "vm.directory/registry/v1", "io.vm.artifact.kind": kind,
+              "io.vm.artifact.inputs": key_hex(key), "io.vm.archive.sha256": diff}
+    config = document({"os": "linux", "architecture": arch, "config": {"Labels": labels},
+                       "rootfs": {"type": "layers", "diff_ids": ["sha256:" + diff]}}, "config.v1+json")
+    manifest = document({"schemaVersion": 2, "mediaType": media + "manifest.v1+json", "config": config,
+                         "layers": [descriptor(layer, "layer.v1.tar+gzip")]}, "manifest.v1+json")
+    manifest["annotations"] = {"org.opencontainers.image.ref.name": "artifact"}
+    (layout / "oci-layout").write_text('{"imageLayoutVersion":"1.0.0"}')
+    (layout / "index.json").write_text(json.dumps({"schemaVersion": 2, "manifests": [manifest]}))
+    return manifest["digest"]
+
+
+def upload(root, repository, tag, registry):
+    build = json.loads((root / "reports/build.json").read_text())
+    cli = root / "cli"
+    cli.mkdir()
+    for name in ("vm", "vm-library"):
+        shutil.copy2(root / "bin" / name, cli / name)
+    identity = {path.name: file_digest(path) for path in cli.iterdir()}
+    (root / "reports/cli-key").write_text(hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest())
+    for entry in inventory(root, repository, tag):
+        upload_entry(root, entry, registry, build["host_architecture"])
+
+
+def upload_entry(root, entry, registry, arch):
+    ref, kind = entry["canonical_reference"], entry["kind"]
+    existing = registry.resolve(ref)
+    if kind in ("devices", "images"):
+        if existing is None:
+            args = (["devices", "push", entry["expected_digest"]] if kind == "devices"
+                    else ["image", "push", entry["image_hash"]])
+            subprocess.run([root / "bin/vm", "--state-dir", root / "state", *args, ref],
+                           cwd=root / "state", check=True)
+        if kind == "devices" and registry.resolve(ref) != entry["expected_digest"]:
+            raise ValueError("Unexpected device manifest digest")
+        if kind == "images":
+            metadata = json.loads(subprocess.run([root / "bin/vm", "--state-dir", root / "state",
+                                                  "image", "inspect", "--remote", ref],
+                                                 capture_output=True, check=True).stdout)
+            if (metadata["vm_hash"] != entry["image_hash"] or metadata["manifest_digest"] != registry.resolve(ref)
+                    or key_hex(metadata["build_input"]["hash"]) != key_hex(entry["input_key"])):
+                raise ValueError("Remote blank disk differs from the local build")
+        return
+    directory = root / kind
+    if kind == "helpers":
+        directory = root / "state/dante-helper-cache" / entry["input_key"]
+        arch = entry["executables"][0]["architecture"]
+    elif kind == "firmware":
+        directory = directory / entry["name"]
+        arch = "arm64"
+    with tempfile.TemporaryDirectory(dir=root) as temp:
+        digest = directory_layout(directory, Path(temp), kind, entry["input_key"], arch)
+        if existing is None:
+            RETRY.run(["oras", "cp", "--from-oci-layout", "--to-registry-config", registry.authfile,
+                       temp + ":artifact", ref], check=True)
+        if registry.resolve(ref) != digest:
+            raise ValueError("Canonical artifact differs from local content: " + ref)
+
+
+def standalone(root, repo, registry):
+    report = json.loads((root / "reports/build.json").read_text())
+    if report["registry"] != repo or report["publication_enabled"] is not True:
+        raise ValueError("Standalone publication was not enabled for this registry")
+    for device in report["devices"]:
+        digest = device["digest"]
+        upload_entry(root, {"kind": "devices", "expected_digest": digest,
+                    "canonical_reference": repo + "/vmctl-devices:inputs-" + key_hex(digest)}, registry, "arm64")
+    outputs = {item["sha256"]: item for item in report["executables"] if item["path"] != "bin/vm"}
+    matched = set()
+    for directory in (root / "state/dante-helper-cache").iterdir():
+        binary = directory / "binary"
+        if directory.is_symlink() or binary.is_symlink() or not binary.is_file():
+            raise ValueError("Invalid helper cache entry")
+        digest = file_digest(binary)
+        if digest not in outputs:
+            continue
+        if (directory / "content.sha256").read_text().strip() != digest:
+            raise ValueError("Corrupt helper cache entry")
+        upload_entry(root, {"kind": "helpers", "input_key": directory.name, "executables": [outputs[digest]],
+                    "canonical_reference": repo + "/vmctl-helpers:inputs-" + key_hex(directory.name)}, registry, "arm64")
+        matched.add(digest)
+    if matched != set(outputs):
+        raise ValueError("Missing helper cache entries")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -295,6 +423,12 @@ def main():
     verify = commands.add_parser("verify")
     for name in ("root", "repository", "architecture"):
         verify.add_argument(name)
+    arm = commands.add_parser("standalone")
+    for name in ("root", "repository", "authfile"):
+        arm.add_argument(name)
+    upload_cmd = commands.add_parser("upload")
+    for name in ("root", "repository", "tag", "authfile"):
+        upload_cmd.add_argument(name)
     publish = commands.add_parser("publish")
     for name in ("root", "repository", "tag", "publisher_commit", "authfile", "output"):
         publish.add_argument(name)
@@ -302,8 +436,14 @@ def main():
     if args.command == "verify":
         verify_build(Path(args.root), args.repository, args.architecture)
         return
+    if args.command == "standalone":
+        standalone(Path(args.root).resolve(), args.repository, Registry(args.authfile))
+        return
     validate(args.repository, args.tag)
     if args.command == "validate":
+        return
+    if args.command == "upload":
+        upload(Path(args.root).resolve(), args.repository, args.tag, Registry(args.authfile))
         return
     if not re.fullmatch(r"[0-9a-f]{40}", args.publisher_commit):
         raise ValueError("Publisher must be resolved to a full commit")

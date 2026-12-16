@@ -1,2 +1,0 @@
-# Unified patches represent empty context lines with a single space.
-rshim-vmctl-dma.patch whitespace=-blank-at-eol

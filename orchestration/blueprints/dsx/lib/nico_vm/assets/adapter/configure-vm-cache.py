@@ -19,23 +19,18 @@ def configure_project(state):
         config = {}
     if not isinstance(config, dict):
         raise ValueError("vmctl project configuration must be a mapping")
-    config["artifact-registry"] = os.environ.get("DANTE_VM_ARTIFACT_REGISTRY", "")
+    registry = os.environ.get("DANTE_VM_ARTIFACT_REGISTRY", "")
     publish = os.environ.get("DANTE_VM_ARTIFACT_PUBLISH", "false")
     if publish not in ("true", "false"):
         raise ValueError("artifact publication must be true or false")
-    config["artifact-publish"] = publish == "true"
     tag = os.environ.get("DANTE_VM_ARTIFACT_TAG", "")
-    if tag and (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag) or not config["artifact-registry"]):
+    if tag and (not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}", tag) or not registry):
         raise ValueError("artifact tag requires a valid OCI tag and artifact registry")
-    if tag and config["artifact-publish"]:
+    if tag and publish == "true":
         raise ValueError("published artifact bundles are read-only")
-    if tag:
-        config["artifact-tag"] = tag
-    else:
-        config.pop("artifact-tag", None)
-    if not config["artifact-registry"] and not config["artifact-publish"]:
-        # Plain vmctl accepts its native project settings in source-only mode.
-        del config["artifact-registry"], config["artifact-publish"]
+    # OSS vmctl rejects the old project-wide registry options.
+    for option in ("artifact-tag", "artifact-registry", "artifact-publish"):
+        config.pop(option, None)
     with tempfile.NamedTemporaryFile(mode="w", dir=state, prefix=".vm.cfg-", delete=False) as output:
         temporary = Path(output.name)
         yaml.safe_dump(config, output, sort_keys=False)
@@ -77,7 +72,7 @@ def configure_recipe(recipe):
 
 def configure(source, state):
     configure_project(state)
-    directories = ["library/roots/ubuntu-26.04-arm64/build", "library/network/tor/arm64/build", "examples/nico-local/bmc", "stock/examples/dpf/images/target"]
+    directories = ["library/roots/ubuntu-26.04-arm64/build", "library/network/tor/arm64/build", "examples/nico-local/bmc", "examples/nico-local-dpf/dpu-target"]
     directories += ["examples/nico-local-dpf/" + name for name in ("fabric", "host-os", "host")]
     for directory in directories:
         configure_recipe(source / directory / "Image.pkr.hcl")

@@ -86,11 +86,12 @@ func TestHostAdapterAgainstSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	export := exec.Command("go", "run", helperPath, sdkRoot)
-	export.Dir = "../../../../vm"
+	export.Dir = vmReleaseSource(t)
+	export.Env = append(os.Environ(), "GOWORK=off", "GOTOOLCHAIN=go1.26.10")
 	if output, err := export.CombinedOutput(); err != nil {
-		t.Fatalf("export vendored device SDK: %v\n%s", err, output)
+		t.Fatalf("export released device SDK: %v\n%s", err, output)
 	}
-	command.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1", "DANTE_TEST_DEVICE_SDK="+sdkRoot)
+	command.Env = append(export.Env, "PYTHONDONTWRITEBYTECODE=1", "DANTE_TEST_DEVICE_SDK="+sdkRoot)
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("adapter tests: %v\n%s", err, output)
 	}

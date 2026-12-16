@@ -16,11 +16,26 @@ def catalog(repository, prepared):
 
 
 def read_manifest(archive):
-    with tarfile.open(archive, "r:*") as stream:
-        member = stream.getmember("manifest.json")
-        if not member.isfile() or member.size > 1024 * 1024:
+    def read(stream):
+        member = stream.next()
+        if not member or member.name != "manifest.json" or not member.isfile() or member.size > 1024 * 1024:
             raise ValueError("Invalid exported VM image manifest")
-        metadata = json.load(stream.extractfile(member))
+        return json.load(stream.extractfile(member))
+
+    with archive.open("rb") as source:
+        zstd = source.read(4) == bytes.fromhex("28 b5 2f fd")
+    if zstd:
+        with subprocess.Popen(["zstd", "-dc", "--", str(archive)], stdout=subprocess.PIPE) as decoder:
+            with decoder.stdout as output:
+                with tarfile.open(fileobj=output, mode="r|") as stream:
+                    metadata = read(stream)
+                while output.read(1 << 20):
+                    pass
+            if decoder.wait():
+                raise ValueError("Invalid zstd VM image export")
+    else:
+        with tarfile.open(archive, "r:*") as stream:
+            metadata = read(stream)
     if metadata.get("schema") != "vm.image/v2" or len(metadata.get("layers", [])) != 1:
         raise ValueError("A standalone blank-disk artifact is required")
     if not metadata.get("source", {}).get("buildInput", {}).get("hash"):

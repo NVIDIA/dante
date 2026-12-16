@@ -114,7 +114,7 @@ def authorized_keys(public_keys):
 
 
 def platform_files(stack, public_keys):
-    keys = authorized_keys(public_keys)
+    keys = authorized_keys(public_keys) if public_keys is not None else ""
     unit = "[Unit]\n"
     return [
         ("/etc/netplan/40-dsx-dpu-platform.yaml", netplan(stack), "0600"),
@@ -196,8 +196,8 @@ def install_script(files):
     return "\n".join(lines) + "\n"
 
 
-def suffix(stack, public_keys):
-    requeue = installed_os_command(asset("install-sysroot-requeue.sh"))
+def suffix(stack, public_keys, *, before_grub=None):
+    requeue = installed_os_command(asset("install-sysroot-requeue.sh")) if before_grub is None else before_grub
     payload = base64.b64encode(gzip.compress(install_script(platform_files(stack, public_keys)).encode(),
                                              mtime=0)).decode()
     text = f"""

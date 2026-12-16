@@ -8,7 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
-	vmctl "github.com/nvidia/dante/src/vm"
+	vmctl "github.com/NVIDIA/vmctl"
 )
 
 func main() {

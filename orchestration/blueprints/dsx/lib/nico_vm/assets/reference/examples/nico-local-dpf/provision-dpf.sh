@@ -193,7 +193,17 @@ configure_dpu_agent_networking() {
     jq -ce -f "$example_dir/dpu/native-agent-env.jq")
   native_hbn_service=$(printf '%s' "$native_nvue_env" | jq -er \
     '.[] | select(.name == "NVUE_HTTPS_ADDRESS") | .value | split(".")[0]')
-  native_service_json=$(dpu_kube get "service/$native_hbn_service" -n "$namespace" -o json)
+  native_service_json=
+  for _attempt in {1..300}; do
+    native_service_json=$(dpu_kube get "service/$native_hbn_service" \
+      -n "$namespace" --ignore-not-found -o json) || return
+    [[ -z "$native_service_json" ]] || break
+    sleep 1
+  done
+  [[ -n "$native_service_json" ]] || {
+    echo "timed out waiting for native HBN Service $namespace/$native_hbn_service" >&2
+    return 1
+  }
   printf '%s' "$native_service_json" | jq -e -f "$example_dir/dpu/native-hbn-service.jq" >/dev/null || {
     echo 'Native NVUE Service must route each DPU agent to its node-local HBN pod.' >&2
     echo "  service: $namespace/$native_hbn_service" >&2

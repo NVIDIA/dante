@@ -300,6 +300,9 @@ def assemble(name, *, root=ROOT, output=None, local_engine=False):
                     if destination_path.as_posix() in ('build-manifest.json', '.dante-assembly', 'blueprint-registration.json', 'src/dante/core/tasks-registry.go', 'src/dante/tasks/workflow.go'):
                         raise ValueError('reserved assembly destination conflict')
                 copy(source, stage / target)
+            if source_manifest.get('source_inputs'):
+                from source_archives import restore_sources
+                restore_sources(stage, source_manifest['source_inputs'])
         dependencies = []
         for dependency in manifest.get('dependencies', []):
             # Artifacts are explicit immutable inputs, never implicitly pulled by assembly.

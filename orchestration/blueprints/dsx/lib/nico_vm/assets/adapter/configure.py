@@ -32,28 +32,6 @@ def replace_checked(path, old, new, count=1):
     path.write_text(text.replace(old, new))
 
 
-def configure_service_verifier(example):
-    """Verify the published service tag and the optional DPU agent override."""
-    replace_checked(example/"verify-dpf.sh", 'for image in $expected_images; do',
-                    'for image in $expected_images; do\n  image_tag=$DANTE_DPF_IMAGE_TAG\n'
-                    '  if [ "$image" = forge-dpu-agent ]; then image_tag=${NICO_LOCAL_DPU_AGENT_TAG:-$image_tag}; fi')
-    replace_checked(example/"verify-dpf.sh", '"/$image:nico-local"', '"/$image:$image_tag"')
-
-
-
-def configure_external_fmds_verifier(example, adapter):
-    """Adapt only a copied verifier to the NICo external-update metric contract."""
-    replace_checked(example/"verify-dpf.sh", '''  metrics=$("$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \\
-    curl --fail --silent --show-error --max-time 5 "http://$agent_ip:8888/metrics")
-  printf '%s\\n' "$metrics" | awk -f "$example_dir/dpu/external-fmds.awk"''',
-        '  python3 ' + shlex.quote(str(adapter/"external_fmds.py")) + ''' \\
-    "$VM_BIN" "nico-local-dpf-dpu-$number" "http://$agent_ip:8888/metrics"''')
-    replace_checked(example/"verify-dpf.sh", 'is not using external FMDS; pod readiness alone is insufficient',
-                    'did not show fresh external FMDS activity; pod readiness alone is insufficient')
-    replace_checked(example/"verify-dpf.sh", 'inspect the agent startup log and FMDS availability before restarting the affected agent',
-                    'inspect the agent update logs and FMDS availability before retrying verification')
-
-
 def configure_native_device_image(source, stack):
     """Require paired native hardware and cache the unchanged DPU provisioner."""
     if stack.get("version") != "0.6":
@@ -84,15 +62,10 @@ def configure_native_device_image(source, stack):
 
 def configure_device_modules(source):
     """Match device imports to the SDK embedded in DANTE's vm executable."""
-    bundled = b"github.com/nvidia/dante/src/vm"
-    oss = b"github.com/NVIDIA/vmctl"
-    oss_devices = os.environ.get("DANTE_VM_SDK_MODULE") == oss.decode()
     for path in source.rglob("*"):
         if path.is_file() and (path.suffix == ".go" or path.name == "go.mod"):
             content = path.read_bytes()
-            rewritten = content.replace(b"github.com/nvidia-dev/vmctl", bundled)
-            if oss_devices and path.is_relative_to(source / "devices"):
-                rewritten = rewritten.replace(bundled, oss)
+            rewritten = content.replace(b"github.com/nvidia-dev/vmctl", b"github.com/NVIDIA/vmctl")
             if rewritten != content:
                 path.write_bytes(rewritten)
 
@@ -139,59 +112,6 @@ variable "vm_cpu_model" {
         recipe.write_text(text)
 
 
-def write_phase_helpers(example, adapter):
-    """Separate pre-enrollment setup from observation of controller-owned work."""
-    source = (example / "provision-dpf.sh").read_text()
-
-    def function(name):
-        matches = re.findall(r"^" + re.escape(name) + r"\(\) \{.*?^\}", source, re.M | re.S)
-        if len(matches) != 1:
-            raise ValueError(f"DPF example contract changed: expected one {name} function")
-        return matches[0] + "\n"
-
-    header = '''# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
-# SPDX-License-Identifier: Apache-2.0
-# Functions used by this DANTE lifecycle phase.
-example_dir=$DANTE_DPF_SOURCE/examples/nico-local-dpf
-namespace=${NICO_LOCAL_DPF_NAMESPACE:-dpf-operator-system}
-cluster=${NICO_LOCAL_DPF_CLUSTER:-carbide-dpf-cluster}
-wait_seconds=${NICO_LOCAL_DPF_WAIT_SECONDS:-2700}
-[[ $wait_seconds =~ ^[1-9][0-9]*$ ]] || {
-  echo 'NICO_LOCAL_DPF_WAIT_SECONDS must be positive decimal seconds' >&2
-  exit 1
-}
-host_kubectl=$example_dir/guest-kubectl.sh
-dpu_kubectl=$example_dir/guest-dpu-kubectl.sh
-'''
-    header += function("host_kube") + function("dpu_kube")
-    setup = ["verify_runtime_cluster_artifacts", "wait_for_application_idle",
-             "ensure_multus_crd", "configure_flannel_interface"]
-    (adapter / "setup-functions.sh").write_text(header + "\n".join(map(function, setup)))
-
-    observations = ["wait_for_dpu_daemonset", "configure_virtual_network_attachments",
-                    "configure_virtual_host_interface", "wait_for_hbn_hardware",
-                    "wait_for_virtual_hardware_consumers", "wait_for_object_name", "dpf_enrollment_query", "wait_for_dpu_node"]
-    # Fresh deployments use the chart's native NVUE settings. Keep its Service
-    # readiness checks, then assert the live environment instead of repairing
-    # older DaemonSet overrides after machines have already been enrolled.
-    agent = function("configure_dpu_agent_networking")
-    boundary = "  # Restore the chart's arguments, not the live template's previous example"
-    if agent.count(boundary) != 1:
-        raise ValueError("DPF example contract changed: expected the DPU-agent restoration boundary")
-    agent = agent.split(boundary, 1)[0].replace("configure_dpu_agent_networking()", "verify_dpu_agent_networking()", 1)
-    agent += '''  jq -e --argjson expected "$native_nvue_env" '
-    [.spec.template.spec.containers[] | select(.name == "nico-dpu-agent") |
-      .env[] | select(.name | startswith("NVUE_")) | {value:null,valueFrom:null} + .] |
-    sort_by(.name) == ($expected | sort_by(.name))
-  ' <<<"$daemonset_json" >/dev/null || {
-    echo 'NICo DPU agent must retain its chart-owned native NVUE environment' >&2
-    return 1
-  }
-}
-'''
-    (adapter / "wait-functions.sh").write_text(header + "\n".join(map(function, observations)) + agent)
-
-
 CACHED_DIRECTORIES = ("bin", "inputs", "boot-artifacts", "install-images", "cni")
 
 
@@ -227,7 +147,7 @@ def bind_artifact_cache(runtime, snapshot, config):
     for name in ["dante-source-manifest.json", "dante/configure.py", "dante/build.sh",
                  "dante/build-bmc.sh", "dante/build-runtime.sh", "dante/stock_bfb.py",
                  "dante/stock_dpu_bmc.py", "dante/patch-bf3-usb.py", "dante/bf3-bfb-writer.go",
-                 "dante/mctp-guest-log.py", "dante/mctp-guest.LICENSE",
+                 "dante/bfb_media.py", "dante/stock-bfb.json", "dante/install-bmc-rshim.sh",
                  "dante/stock-dpu-bmc.pkr.hcl",
                  "dante/install-udev-capture.sh", "dante/install-sysroot-requeue.sh",
                  "examples/nico-local/build-bmc-mock.sh"]:
@@ -337,13 +257,6 @@ def configure_tor_ports(source, stack):
         raise ValueError("DANTE ToR requires 32 NICs and one spare slot")
     for network in retired:
         del stack["networks"][network]
-    # Adapt the copied guest recipe and verifier, preserving raw upstream inputs.
-    example = source / "examples/nico-local-dpf"
-    replace_checked(example / "fabric/first-boot.sh", "seq 1 16", "seq 1 15")
-    replace_checked(example / "fabric/first-boot.sh", "awk -v count=16", "awk -v count=15")
-    replace_checked(example / "dpu/native-stack.jq",
-                    "($ARGS.named.tor_uplink_pairs // 16)",
-                    "($ARGS.named.tor_uplink_pairs // 15)")
 
 
 def prepare(runtime, snapshot, config):
@@ -435,6 +348,7 @@ def prepare(runtime, snapshot, config):
     if type(enable_proxy) is not bool:
         raise ValueError("dpu_bmc.enable_proxy must be a boolean")
     environment.update({
+        "DANTE_DPF_VENDOR_BMC": "true" if stock_bmc is not None else "false",
         "DANTE_DPF_ENABLE_PROXY": "true" if enable_proxy else "false",
         "NICO_BMC_SOURCE_PATH":bmc.get("source_path", ""),
         "NICO_BMC_SOURCE_REPOSITORY":bmc.get("repository", ""),
@@ -507,61 +421,10 @@ def prepare(runtime, snapshot, config):
     pxe_cache = importlib.util.module_from_spec(pxe_cache_spec)
     pxe_cache_spec.loader.exec_module(pxe_cache)
     pxe_cache.wire(source)
-    # Runtime paths are service settings, so the same verified proxy binary
-    # can be used by separate deployments and the artifact publication harness.
-    helper_spec = importlib.util.spec_from_file_location("helpers", source/"dante/configure-helpers.py")
-    helper_module = importlib.util.module_from_spec(helper_spec)
-    # Keep generated bytecode out of the staged source/archive inputs.
-    helper_path = source/"dante/configure-helpers.py"
-    exec(compile(helper_path.read_bytes(), str(helper_path), "exec"), helper_module.__dict__)
-    helper_module.configure(source)
     # Preserve verification and provisioning logic, replacing only CP transport.
     for name, command in [("guest-kubectl.sh",'exec "$KUBECTL_BIN" --kubeconfig "$KUBECONFIG" "$@"'),
                           ("guest-dpu-kubectl.sh",'exec '+shlex.quote(str(lab/"dpu-kubectl.sh"))+' "$@"')]:
         (example/name).write_text('#!/bin/sh\nset -eu\n. '+shlex.quote(str(runtime/"environment"))+'\nif [ "${1:-}" = --kubeconfig ]; then shift 2; fi\n'+command+'\n')
-    # Argo can create the agent DaemonSet before its referenced HBN Service.
-    # Wait only for absence and retain the node-local routing checks.
-    replace_checked(example/"provision-dpf.sh",
-        '  native_service_json=$(dpu_kube get "service/$native_hbn_service" -n "$namespace" -o json)',
-        '''  native_service_json=
-  for _attempt in {1..300}; do
-    native_service_json=$(dpu_kube get "service/$native_hbn_service" \\
-      -n "$namespace" --ignore-not-found -o json) || return
-    [[ -z "$native_service_json" ]] || break
-    sleep 1
-  done
-  [[ -n "$native_service_json" ]] || {
-    echo "timed out waiting for native HBN Service $namespace/$native_hbn_service" >&2
-    return 1
-  }''')
-    write_phase_helpers(example, source / "dante")
-    # NICo renders both standard and GB200 owners. Validate every HBN owner
-    # and its referenced configuration/template with the topology predicates.
-    topology = example/"configure-dpf-topology.sh"
-    replace_checked(topology,
-        'owner=$(jq -er \'[.items[] | select(.spec.services["doca-hbn"] != null)] |\n'
-        '  if length == 1 then .[0] else error("expected one HBN deployment") end\' <<<"$deployments")',
-        'owners=$(jq -ec \'[.items[] | select(.spec.services["doca-hbn"] != null)] |\n'
-        '  if length > 0 then . else error("expected at least one HBN deployment") end\' <<<"$deployments")\n'
-        'while IFS= read -r owner; do')
-    replace_checked(topology,
-        'echo "Validated NICo\'s native dual-uplink/intercept topology: $name"',
-        'echo "Validated NICo\'s native dual-uplink/intercept topology: $name"\n'
-        'done < <(jq -c \'.[]\' <<<"$owners")')
-    # Retain the publisher's archive/config/manifest digest checks.
-    publisher = example/"cni-image/publish.sh"
-    replace_checked(publisher,"repository=nico/nico-local-ovs-cni", "repository="+shlex.quote(repository+"/nico-local-ovs-cni"))
-    replace_checked(publisher, 'docker_cmd load --input "$artifacts/cni-image.tar.gz"\ndocker_cmd tag "$source_image" "localhost:32000/$repository:$tag"\ndocker_cmd push "localhost:32000/$repository:$tag"',
-        'gzip -dc "$artifacts/cni-image.tar.gz" >"$work/image.tar"\n'
-        'skopeo copy --dest-tls-verify=false --authfile "$work/docker-config/config.json" '
-        '"docker-archive:$work/image.tar" "docker://'+registry+'/$repository:$tag"')
-    replace_checked(publisher, 'mkdir "$work/docker-config"', 'mkdir "$work/docker-config"\nprintf \'%s\\n\' \'{"auths":{}}\' >"$work/docker-config/config.json"')
-    replace_checked(publisher,"localhost:32000",registry)
-    verifier = example/"verify.sh"
-    replace_checked(verifier, '.network.name == $network and .network.namespace_pid > 0', NETWORK_READY_JQ)
-    replace_checked(verifier, "expected_count=$((2 + 4 * NICO_LOCAL_HOST_COUNT))", "expected_count=$((1 + 4 * NICO_LOCAL_HOST_COUNT))")
-    configure_service_verifier(example)
-    configure_external_fmds_verifier(example, source/"dante")
     configure_image_build_acceleration(source)
     cache_spec = importlib.util.spec_from_file_location("vm_cache", source/"dante/configure-vm-cache.py")
     cache_module = importlib.util.module_from_spec(cache_spec)

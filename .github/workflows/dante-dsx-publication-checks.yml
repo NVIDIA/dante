@@ -11,7 +11,7 @@ on:
       - orchestration/build/**
       - orchestration/blueprints/dsx/lib/nico_vm/**
       - orchestration/blueprints/dsx/lib/nico_dpf/assets/**
-      - orchestration/blueprints/dsx/assets/vm/**
+      - orchestration/blueprints/dsx/assets/ci/vmctl-artifacts/**
       - .github/workflows/dante-dsx-images.yml
       - .github/workflows/dante-dsx-charts.yml
       - .github/workflows/dante-dsx-bundle.yml
@@ -23,7 +23,7 @@ on:
       - orchestration/build/**
       - orchestration/blueprints/dsx/lib/nico_vm/**
       - orchestration/blueprints/dsx/lib/nico_dpf/assets/**
-      - orchestration/blueprints/dsx/assets/vm/**
+      - orchestration/blueprints/dsx/assets/ci/vmctl-artifacts/**
       - .github/workflows/dante-dsx-images.yml
       - .github/workflows/dante-dsx-charts.yml
       - .github/workflows/dante-dsx-bundle.yml

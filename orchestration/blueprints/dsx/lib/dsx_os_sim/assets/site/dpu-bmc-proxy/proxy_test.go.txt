@@ -589,3 +589,30 @@ func TestInstallScriptWaitsForItsOwnInstallsReadyLine(t *testing.T) {
 		}
 	}
 }
+
+// An in-guest proxy must reject an unqualified BFB without replacing the last verified image.
+func TestGuestInstallPreservesVerifiedMediaOnMismatch(t *testing.T) {
+	const inventory = "\x00\"Description\": \"This JSON represents the software inventory\",\x00" +
+		"\"Members\": [{\"Name\": \"BF3_UEFI\", \"Version\": \"u\"},\x00" +
+		"{\"Name\": \"BF3_BSP\", \"Version\": \"b\"}],\x00\"Members@odata.count\": 2\x00"
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(inventory + "different payload"))
+	}))
+	defer server.Close()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "stock.bfb")
+	if err := os.WriteFile(path, []byte("previous image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := &bmc{stateDir: dir, stock: &stockInstall{InGuest: true, BFB: path, BFBSHA256: strings.Repeat("a", 64)}}
+	sel := selection{host: strings.TrimPrefix(server.URL, "https://"), bfb: "test.bfb"}
+	if err := b.installBFB(server.Client(), sel, nil); err == nil || !strings.Contains(err.Error(), "pinned stock BFB") {
+		t.Fatalf("expected checksum rejection, got %v", err)
+	}
+	if data, err := os.ReadFile(path); err != nil || string(data) != "previous image" {
+		t.Fatalf("previous image lost: %q, %v", data, err)
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 1 {
+		t.Fatalf("unexpected pending media: %v, %v", files, err)
+	}
+}

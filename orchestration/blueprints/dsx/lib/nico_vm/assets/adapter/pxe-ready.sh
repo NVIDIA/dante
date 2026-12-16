@@ -35,9 +35,9 @@ esac
 probe() {
     url=$1
     route=${2:-}
+    remaining=$timeout_seconds
     deadline=$(($(date +%s) + timeout_seconds))
     while :; do
-        remaining=$((deadline - $(date +%s)))
         [ "$remaining" -gt 0 ] || break
         budget=$remaining
         [ "$budget" -le 5 ] || budget=5
@@ -51,6 +51,7 @@ probe() {
         fi
         [ "$(date +%s)" -lt "$deadline" ] || break
         sleep 1
+        remaining=$((deadline - $(date +%s)))
     done
     echo "PXE artifact is not HTTP-ready: $url" >&2
     return 1

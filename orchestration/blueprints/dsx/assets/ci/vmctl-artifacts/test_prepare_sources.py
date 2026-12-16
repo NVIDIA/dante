@@ -22,7 +22,7 @@ class PreparationTests(unittest.TestCase):
         adapter = self.root / "src/dante/pkg/dsx/nico_vm/assets/adapter"
         adapter.mkdir()
         (adapter / "helper-cache.sh").write_text("# fixture helper\n")
-        (adapter / "configure-helpers.py").write_text("def configure(source): pass\n")
+
         self.original = b"module github.com/nvidia-dev/vmctl/devices/test\n"
         (self.reference / "module.txt").write_bytes(self.original)
         self.manifest = {"files": [{"path": "devices/test/go.mod", "storage": "module.txt", "sha256": hashlib.sha256(self.original).hexdigest()}]}
@@ -36,7 +36,7 @@ class PreparationTests(unittest.TestCase):
         report = self.run_prepare()
         self.assertEqual(report["verified_files"], 1)
         self.assertEqual(report["rewritten_files"], 1)
-        self.assertEqual((self.output / "devices/test/go.mod").read_bytes(), self.original.replace(b"github.com/nvidia-dev/vmctl", b"github.com/nvidia/dante/src/vm"))
+        self.assertEqual((self.output / "devices/test/go.mod").read_bytes(), self.original.replace(b"github.com/nvidia-dev/vmctl", b"github.com/NVIDIA/vmctl"))
         self.assertEqual((self.reference / "module.txt").read_bytes(), self.original)
         self.assertFalse(list(self.root.rglob("__pycache__")))
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-# Run inside the example control-plane VM. Publishes only to its lab registry.
+# Publish the verified CNI to the configured NICo registry.
 set -euo pipefail
 [[ $# == 1 && -d $1 ]] || { echo 'usage: publish.sh LINKED_BUILD_DIRECTORY' >&2; exit 2; }
 artifacts=$(realpath -- "$1")
@@ -26,16 +26,15 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 mkdir "$work/docker-config"
-docker_cmd() { docker --config "$work/docker-config" "$@"; }
-repository=nico/nico-local-ovs-cni
+printf '%s\n' '{"auths":{}}' >"$work/docker-config/config.json"
+repository=${DANTE_DPF_REPOSITORY:?}/nico-local-ovs-cni
 tag=${source_image##*:}
-docker_cmd load --input "$artifacts/cni-image.tar.gz"
-docker_cmd tag "$source_image" "localhost:32000/$repository:$tag"
-docker_cmd push "localhost:32000/$repository:$tag"
+gzip -dc "$artifacts/cni-image.tar.gz" >"$work/image.tar"
+skopeo copy --dest-tls-verify=false --authfile "$work/docker-config/config.json" "docker-archive:$work/image.tar" "docker://${DANTE_DPF_REGISTRY:?}/$repository:$tag"
 manifest() {
   curl --fail --silent --show-error --max-time 30 \
     -H 'Accept: application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json' \
-    "http://localhost:32000/v2/$repository/manifests/$1" -o "$work/manifest.json"
+    "http://${DANTE_DPF_REGISTRY:?}/v2/$repository/manifests/$1" -o "$work/manifest.json"
 }
 manifest "$tag"
 if jq -e 'has("manifests")' "$work/manifest.json" >/dev/null; then

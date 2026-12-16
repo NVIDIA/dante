@@ -6,8 +6,9 @@ example_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 namespace=${NICO_LOCAL_DPF_NAMESPACE:-dpf-operator-system}
 kube() { bash "$example_dir/guest-kubectl.sh" "$@"; }
 deployments=$(kube get dpudeployments -n "$namespace" -o json)
-owner=$(jq -er '[.items[] | select(.spec.services["doca-hbn"] != null)] |
-  if length == 1 then .[0] else error("expected one HBN deployment") end' <<<"$deployments")
+owners=$(jq -ec '[.items[] | select(.spec.services["doca-hbn"] != null)] |
+  if length > 0 then . else error("expected at least one HBN deployment") end' <<<"$deployments")
+while IFS= read -r owner; do
 name=$(jq -er '.metadata.name' <<<"$owner")
 config_name=$(jq -er '.spec.services["doca-hbn"].serviceConfiguration' <<<"$owner")
 config=$(kube get "dpuserviceconfiguration/$config_name" -n "$namespace" -o json)
@@ -19,3 +20,4 @@ jq -e -f "$example_dir/dpu/native-dpf-topology.jq" <<<"$config" >/dev/null
 jq -e -f "$example_dir/dpu/native-dpf-topology.jq" <<<"$template" >/dev/null
 jq -e -f "$example_dir/dpu/native-dpf-topology.jq" <<<"$owner" >/dev/null
 echo "Validated NICo's native dual-uplink/intercept topology: $name"
+done < <(jq -c '.[]' <<<"$owners")

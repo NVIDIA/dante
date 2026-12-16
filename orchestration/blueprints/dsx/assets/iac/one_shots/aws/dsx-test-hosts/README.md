@@ -65,7 +65,7 @@ Keep both per-host SSH lists empty until the assigned developer's public key
 and permitted source ranges are known. The helper hashes every selected key
 when reviewing a plan, including per-host keys, and rejects later changes.
 
-The bootstrap installs Go 1.26.7, Node.js 22.23.3/npm, C/build tools, binutils, just 1.39.0, ripgrep,
+The bootstrap installs Go 1.26.10, Node.js 22.23.3/npm, C/build tools, binutils, just 1.39.0, ripgrep,
 Docker/Buildx, Helm, Helmfile, VM build dependencies, and a ready MicroK8s
 `1.32/stable` cluster with DNS and storage. It checks non-root virtualization,
 compilation, DANTE-compatible recipe execution and cluster access before

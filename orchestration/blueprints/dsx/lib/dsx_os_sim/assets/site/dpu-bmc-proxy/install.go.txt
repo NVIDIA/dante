@@ -146,6 +146,9 @@ func (s *bmcState) registry() (*http.Client, error) {
 // the virtual-board suffix over RShim (installStock), and the proxy reports that BFB's firmware versions. NICo's native
 // install has no bf.cfg and no registry, and its BFB need not be the pinned one (nativeUpdate).
 func (b *bmc) simpleUpdate(sel selection, header http.Header) (int, any) {
+	if sel.native && b.stock != nil && b.stock.InGuest {
+		return http.StatusBadRequest, redfishError("Base.1.13.0.GeneralError", "NICo BMC requires a DPF install with bf.cfg")
+	}
 	if sel.native {
 		return b.nativeUpdate(sel, header)
 	}
@@ -180,7 +183,17 @@ func (b *bmc) installBFB(client *http.Client, sel selection, bfCfg []byte) error
 	if b.stock == nil {
 		return errors.New("no stock BFB install is configured")
 	}
-	versions, digest, err := inspectBFB(client, sel.url(sel.bfb))
+	var destination io.Writer = io.Discard
+	if b.stock.InGuest {
+		file, err := os.CreateTemp(b.stateDir, "pending-bfb-*")
+		if err != nil {
+			return err
+		}
+		defer os.Remove(file.Name())
+		defer file.Close()
+		destination = file
+	}
+	versions, digest, err := readBFB(client, sel.url(sel.bfb), destination)
 	if err != nil {
 		return err
 	}
@@ -188,6 +201,15 @@ func (b *bmc) installBFB(client *http.Client, sel selection, bfCfg []byte) error
 		return fmt.Errorf("DPF named %s with SHA-256 %s, but this site installs only the pinned stock BFB %s "+
 			"(SHA-256 %s): set NICo's [dpf.deployments.bf3] bfb_url to the site's copy", sel.bfb, digest,
 			filepath.Base(b.stock.BFB), b.stock.BFBSHA256)
+	}
+	if b.stock.InGuest {
+		file := destination.(*os.File)
+		if err := file.Close(); err != nil {
+			return err
+		}
+		if err := os.Rename(file.Name(), b.stock.BFB); err != nil {
+			return err
+		}
 	}
 	nonce, err := installNonce()
 	if err != nil {
@@ -214,6 +236,8 @@ func installNonce() (string, error) {
 // stockInstall is the pinned stock BFB the BMCs install (D2), the bf.cfg suffix (D3) and the vm CLI the proxy reaches
 // each BMC guest with (D4).
 type stockInstall struct {
+	// InGuest runs the same installation locally on a NICo BMC with an attached RShim device.
+	InGuest   bool   `json:"inGuest"`
 	BFB       string `json:"bfb"`
 	BFBSHA256 string `json:"bfbSha256"`
 	Suffix    string `json:"bfcfgSuffix"`
@@ -335,6 +359,9 @@ func (b *bmc) installStock(bfCfg []byte, nonce string) error {
 	defer cancel()
 	command := exec.CommandContext(ctx, stock.VM, "shell", b.config.Name, "--", "sudo", "sh", "-s", "--",
 		b.media.bfbURL(), stock.BFBSHA256, cfgURL, cfgSHA)
+	if stock.InGuest {
+		command = exec.CommandContext(ctx, "sh", "-s", "--", b.media.bfbURL(), stock.BFBSHA256, cfgURL, cfgSHA)
+	}
 	command.Stdin = strings.NewReader(bmcInstallScript)
 	command.Stdout, command.Stderr = output, output
 	if err := command.Run(); err != nil {
@@ -386,13 +413,17 @@ func fetchBFCfg(client *http.Client, location string) ([]byte, error) {
 // it (bfb/util/version.go): the printable runs from "This JSON represents" to "Members@odata.count". It maps BF3_UEFI,
 // BF3_BSP, BF3_ATF and DOCA to the BMC's DPU_* entries.
 func inspectBFB(client *http.Client, location string) (map[string]string, string, error) {
+	return readBFB(client, location, io.Discard)
+}
+
+func readBFB(client *http.Client, location string, destination io.Writer) (map[string]string, string, error) {
 	response, err := get(client, location)
 	if err != nil {
 		return nil, "", err
 	}
 	defer response.Body.Close()
 	digest := sha256.New()
-	reader := bufio.NewReaderSize(io.TeeReader(response.Body, digest), 1<<20)
+	reader := bufio.NewReaderSize(io.TeeReader(response.Body, io.MultiWriter(digest, destination)), 1<<20)
 	var lines []string
 	var current []rune
 	inside := false

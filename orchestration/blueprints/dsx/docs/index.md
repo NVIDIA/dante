@@ -8,8 +8,18 @@ infrastructure, with live observability and enrollment/readiness checks.
 This blueprint owns its workflows, tasks, library helpers, documentation,
 assets, runtime packaging, UI extensions, skills, sanitized examples and
 integration tests. Its manifest declares every assembly destination and any
-blueprint dependencies. Engine and dependency source come from the same Git
-checkout; repository tags identify releases.
+blueprint dependencies. The checkout supplies the engine and blueprint code.
+
+DANTE owns the NICo topology, provisioning phases, Redfish integration and
+deployment checks. DSX assembly uses `curl` to fetch pinned core and library
+archives from `dsx-ai-factory/vmctl` and `dsx-ai-factory/vmctl-library`.
+Assembly verifies archive SHA-256 pins before selecting dependency files.
+It generates a file inventory for deployment and publication.
+For offline assembly, populate `${XDG_CACHE_HOME:-$HOME/.cache}/dante/sources/`
+on a connected machine by running `python3 build/assemble.py dsx` from
+`orchestration/`, then copy that cache to the build machine. Other build
+dependencies have separate caches. Deploying the assembled NICo snapshot
+requires no additional source download.
 
 ```bash
 just build-blueprint dsx

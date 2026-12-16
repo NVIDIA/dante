@@ -1,6 +1,107 @@
 {
   "schema_version": 1,
   "name": "dsx",
+  "source_inputs": {
+    "root": "src/dante/pkg/dsx/nico_vm/assets/reference",
+    "profile": "src/dante/pkg/dsx/nico_dpf/assets",
+    "profile_path": "examples/nico-local-dpf",
+    "archives": [
+      {
+        "repository": "dsx-ai-factory/vmctl-library",
+        "sha256": "8d130873ec5b5f1a1c6f4c40097776931633a6549f530dbcd738a794782eca2d",
+        "include": [
+          "devices/mlx5/cmd/mlx5-direct/main.go",
+          "devices/mlx5/control/mailbox.go",
+          "devices/mlx5/control/store.go",
+          "devices/mlx5/firmware/authority.go",
+          "devices/mlx5/firmware/client.go",
+          "devices/mlx5/firmware/local.go",
+          "devices/mlx5/go.mod",
+          "devices/mlx5/guest/control.go",
+          "devices/mlx5/guest/mmio_linux.go",
+          "devices/mlx5/guest/mmio_unsupported.go",
+          "devices/mlx5/host.go",
+          "devices/mlx5/management/gateway.go",
+          "devices/mlx5/management/registers.go",
+          "devices/mlx5/management/transport.go",
+          "devices/mlx5/model/nic_resources.go",
+          "devices/mlx5/model/packet.go",
+          "devices/mlx5/packet/transport.go",
+          "devices/mlx5/stack-dev/test_guest.py",
+          "devices/mlx5/standalone/guest.sh",
+          "devices/mlx5/standalone/identity-guest.py",
+          "devices/mlx5/standalone/mft-actions.sh",
+          "devices/mlx5/standalone/sf-test.sh",
+          "devices/mlx5/standalone/vm-amd64.yaml",
+          "devices/mlx5/standalone/vm-eswitch-debug.yaml",
+          "devices/mlx5/standalone/vm-flavor-os.yaml",
+          "devices/mlx5/standalone/vm-multifunction.yaml",
+          "devices/mlx5/standalone/vm.yaml",
+          "devices/power_reset_controller/go.mod"
+        ],
+        "revision": "a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6"
+      },
+      {
+        "repository": "dsx-ai-factory/vmctl",
+        "sha256": "c4b0f79090f35730de698400eb461a484a92c5e6a400ce3c13738605ff6d9ded",
+        "include": [
+          "library/agents/vmctl/build-inputs.sh",
+          "library/agents/vmctl/build/Image.pkr.hcl",
+          "library/bmc/bmc-mock/persistent-accounts.patch",
+          "library/bmc/build-inputs.sh",
+          "library/network/tor/amd64/build/Image.pkr.hcl",
+          "library/network/tor/arm64/build/Image.pkr.hcl",
+          "library/nico/*",
+          "library/roots/ubuntu-26.04-arm64/build/Image.pkr.hcl"
+        ],
+        "exclude": [
+          "library/nico/images*",
+          "library/nico/lab/Image.pkr.hcl",
+          "library/nico/lab/boot-artifacts/disk-imaging.sh",
+          "library/nico/lab/provision.sh",
+          "library/nico/lab/publish-dpu-image.sh"
+        ],
+        "revision": "c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c"
+      },
+      {
+        "repository": "dsx-ai-factory/vmctl",
+        "sha256": "98a5754a040ee9b2e2ee2c42a7150a5be9e9d674ecbc6a02eeb857b093f5dcb9",
+        "include": [
+          "devices/mlx5/*",
+          "devices/power_reset_controller/*",
+          "devices/rshim/*",
+          "go.mod",
+          "go.sum",
+          "internal/clients/dpuovs/api.go",
+          "internal/clients/dpuovs/live.go",
+          "internal/commandlog/*",
+          "internal/devicecore/*",
+          "internal/devicefs/*",
+          "internal/deviceipc/*",
+          "internal/diagnostic/*",
+          "internal/errors/*",
+          "internal/installermedia/*",
+          "internal/invocation/*",
+          "internal/processgroup/*",
+          "internal/subprocess/*",
+          "internal/vsock/*",
+          "library/agents/vmctl/provision.sh",
+          "library/bmc/shims/build-amd64.sh",
+          "library/bmc/shims/build-arm64.sh",
+          "library/bmc/shims/virsh/cmd/vm-bmc-virsh/main.go",
+          "library/network/tor/configure-port.sh",
+          "library/network/tor/forwarding.conf",
+          "library/network/tor/frr.conf",
+          "library/network/tor/install.sh",
+          "library/network/tor/networkd.conf",
+          "library/roots/*",
+          "pkg/device/*",
+          "scripts/require-library-kvm.sh"
+        ],
+        "revision": "d2253fd61664bbf098d29d615ab8f985ba00bee5"
+      }
+    ]
+  },
   "mounts": [
     {
       "source": "assets/ci",
@@ -235,10 +336,6 @@
       "destination": "src/dante/pkg/report_visualizer/stratumsim_proxy_test.go"
     },
     {
-      "source": "assets/scripts/import_nico_dpf.py",
-      "destination": "src/dante/scripts/import_nico_dpf.py"
-    },
-    {
       "source": "tasks",
       "destination": "src/dante/tasks"
     },
@@ -295,10 +392,6 @@
       "destination": "src/skills/dsx"
     },
     {
-      "source": "assets/vm",
-      "destination": "src/vm"
-    },
-    {
       "source": "container/Dockerfile",
       "destination": "container/Dockerfile.dsx"
     },
@@ -317,6 +410,26 @@
     {
       "source": "assets/scripts/generate-vr-nvl72-topology.sh",
       "destination": "scripts/generate-vr-nvl72-topology.sh"
+    },
+    {
+      "source": "lib/dsx_os_sim/assets/site/dpu-bmc-proxy",
+      "destination": "src/dante/pkg/dsx/nico_vm/assets/reference/platform/dpu-bmc-proxy"
+    },
+    {
+      "source": "lib/dsx_os_sim/assets/site/dpf-bfcfg",
+      "destination": "src/dante/pkg/dsx/nico_vm/assets/reference/platform/dpf-bfcfg"
+    },
+    {
+      "source": "lib/dsx_os_sim/assets/site/dsx-dpu-nl2doca-heal.service",
+      "destination": "src/dante/pkg/dsx/nico_vm/assets/reference/platform/dsx-dpu-nl2doca-heal.service"
+    },
+    {
+      "source": "lib/dsx_os_sim/assets/site/dsx-dpu-nl2doca-heal.sh",
+      "destination": "src/dante/pkg/dsx/nico_vm/assets/reference/platform/dsx-dpu-nl2doca-heal.sh"
+    },
+    {
+      "source": "lib/dsx_os_sim/assets/site/dsx-dpu-nl2doca-heal.timer",
+      "destination": "src/dante/pkg/dsx/nico_vm/assets/reference/platform/dsx-dpu-nl2doca-heal.timer"
     }
   ],
   "dependencies": [],
@@ -428,7 +541,7 @@
     "images": {
       "BUILDER_IMAGE": "docker.io/library/golang:1.25.12@sha256:dbeddb5e728ea4b5ba7920574413e311025ffa42d196793857e4d160e8dfe60d",
       "RUNTIME_IMAGE": "docker.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb",
-      "VM_BUILDER_IMAGE": "docker.io/library/golang:1.26.7@sha256:e30143be198ab04cf7ba25fba83ab3a692ca584c994aad0bf131fa0eb32dd8c1"
+      "VM_BUILDER_IMAGE": "docker.io/library/golang:1.26.10@sha256:cfa27959837144bf4649802ba38e59daffd0dd2a7994aa83daaf113285b0f551"
     }
   }
 }

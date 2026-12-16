@@ -464,7 +464,8 @@ print('carbide_dpu_agent_report_total{outcome="ok",report_loop="fmds_push"} ' + 
         module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         example = self.runtime/'source/examples/nico-local-dpf'
         verifier = (example/'verify-dpf.sh').read_text()
-        checks = verifier[verifier.index('expected_images='):verifier.index('\nVM_BIN=')]
+        start = verifier.index('expected_images=')
+        checks = verifier[start:verifier.index('\nVM_BIN=', start)]
         for override in (None, 'agent-release'):
             with self.subTest(agent_tag=override):
                 items = []
@@ -694,7 +695,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                 self.assertEqual(bmc["devices"]["ipmb"], {"source": fru, "port": "ipmb"})
                 declaration = stack["devices"][fru]
                 self.assertEqual(declaration["parameters"]["pf0_mac"], stack["devices"][f"mlx5nic-{number}"]["parameters"]["mac"])
-                versions = json.loads((runtime / "source" / "stock/examples/rshim/stock-bfb.json").read_text())["versions"]
+                versions = json.loads((runtime / "source" / "dante/stock-bfb.json").read_text())["versions"]
                 for field in ("uefi", "bsp", "atf", "os", "ofed"):
                     self.assertEqual(declaration["parameters"][field + "_version"], versions[field])
                 self.assertEqual(declaration["parameters"]["management_mac"], bmc["nics"][0]["mac"])
@@ -740,9 +741,12 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.assertEqual(len(identities), 3)
         flavor = json.loads((self.runtime/'native-doca-spec.json').read_text())
         hook = '\n'.join(flavor['bfcfgParameters'])
-        match = re.search(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d > /mnt/usr/local/libexec/rshim-bfrshlog", hook)
-        self.assertIsNotNone(match)
-        self.assertEqual(base64.b64decode(match.group(1)), (SNAPSHOT/'dante/mctp-guest-log.py').read_bytes())
+        payload = re.search(r"printf '%s' '([A-Za-z0-9+/=]+)' \| base64 -d", hook)
+        self.assertIsNotNone(payload)
+        script = gzip.decompress(base64.b64decode(payload.group(1))).decode()
+        logger = (SNAPSHOT/'platform/dpf-bfcfg/rshim-bfrshlog.py').read_bytes()
+        self.assertIn(base64.b64encode(logger).decode(), script)
+        self.assertIn('/usr/local/libexec/rshim-bfrshlog', script)
         self.assertNotIn('NICO_MCTP_BOOT_SIGNAL', hook)
         self.assertNotIn('nico-mctp-ready', hook)
         for bad in ('', 'registry.example/bluefield-mctp:latest', 'registry.example/bluefield-mctp@sha256:bad'):
@@ -798,7 +802,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         source = self.runtime/"source"
         stack = yaml.safe_load((source/"examples/nico-local-dpf/vm.yaml").read_text())
-        pin = json.loads((source/"stock/examples/rshim/stock-bfb.json").read_text())
+        pin = json.loads((source/"dante/stock-bfb.json").read_text())
         self.assertEqual(len(stack['vms']), 13)
         for number in range(1, 4):
             bmc = stack['vms'][f'nico-local-dpf-dpu-bmc-{number}']
@@ -814,7 +818,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual(dpu['memory_mib'], 12288)
         flavor = json.loads((self.runtime/'native-doca-spec.json').read_text())
         hook = '\n'.join(flavor['bfcfgParameters'])
-        self.assertIn('rshim_install_platform', hook)
+        self.assertIn('dsx_site_platform', hook)
         self.assertIn('default_hugepagesz=2M', flavor['grub']['kernelParameters'])
         self.assertTrue({'rd.debug', 'systemd.log_level=debug',
                          'systemd.log_target=console', 'log_buf_len=16M',
@@ -832,6 +836,13 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             self.assertEqual((staged/name).read_bytes(), (guest/name).read_bytes())
         installer = source/'examples/nico-local/bmc/rshim/install-bmc-rshim.sh'
         self.assertIn('bash /tmp/rshim-install/guest/build.sh', installer.read_text())
+        for tool in ('bfb-install', 'mlx-mkbfb', 'bfb-tool', 'bf-reg'):
+            self.assertIn(tool, installer.read_text())
+        first_boot = (source/'examples/nico-local/bmc/first-boot.sh').read_text()
+        self.assertLess(first_boot.index('[ "$BMC_MACHINE_ROLE" = dpu ] || exit 0'),
+                        first_boot.index('systemctl enable --now nico-local-rshim.service'))
+        self.assertFalse((source / 'stock').exists())
+        self.assertTrue((source / 'platform/dpu-bmc-proxy/install.go').is_file())
         proxy_install = recipe.index('sudo install -m 0755 /tmp/dante-rshim-bmc-proxy')
         self.assertLess(recipe.index('sudo cloud-init status --wait'), proxy_install)
         self.assertLess(recipe.index('sudo install -d -m 0755 /usr/local/libexec'), proxy_install)
@@ -841,12 +852,12 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)
         source = self.runtime/'source'
         stock = module('stock_bfb')
-        publisher = stock.load(source/'stock/examples/nico-local/rshim/publish-stock-bfb.py')
+        publisher = stock.load(source/'dante/bfb_media.py')
         payload = b'unchanged vendor BFB fixture'
         bfb = self.runtime/'fixture.bfb'
         bfb.write_bytes(payload)
         checksum = hashlib.sha256(payload).hexdigest()
-        pin_path = source/'stock/examples/rshim/stock-bfb.json'
+        pin_path = source/'dante/stock-bfb.json'
         pin = json.loads(pin_path.read_text())
         pin['sha256'] = checksum
         pin_path.write_text(json.dumps(pin))
@@ -868,12 +879,18 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         real_popen = subprocess.Popen
         metadata = self.runtime/'install-images'
         def append(command, **kwargs):
+            self.assertEqual(command[:7], ['oci-append', '--base-image', 'test:base',
+                                           '--target-image', 'test:target', '--architecture', 'arm64'])
             layer = Path(command[command.index('--layer-dir')+1])
             self.assertEqual((layer/'dpu-image/layers'/checksum/'disk.bfb').read_bytes(), payload)
             self.assertEqual((layer/'host-image/layers'/host_top[7:]/'disk.qcow2').read_bytes(), disk.read_bytes())
         with mock.patch.object(stock, 'load', return_value=publisher), \
              mock.patch.object(publisher.subprocess, 'run', side_effect=append) as run, \
-             mock.patch.dict(os.environ, {'NICO_LOCAL_INSTALL_IMAGE_METADATA_ROOT': str(metadata)}):
+             mock.patch.dict(os.environ, {'NICO_LOCAL_INSTALL_IMAGE_METADATA_ROOT': str(metadata),
+                                          'NICO_LOCAL_OCI_APPEND': 'oci-append',
+                                          'NICO_LOCAL_IMAGE_ARCH': 'arm64',
+                                          'NICO_LOCAL_PXE_STATIC_ARTIFACT_IMAGE': 'test:base',
+                                          'NICO_LOCAL_PXE_ARTIFACT_IMAGE': 'test:target'}):
             stock.publish(self.runtime, bfb)
             self.assertEqual(run.call_count, 1)
             self.assertEqual((metadata/'dpu/top-hash').read_text().strip(), 'sha256:'+checksum)
@@ -996,7 +1013,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.config['dpu_boot_diagnostics'] = False
         with mock.patch("platform.machine", return_value="aarch64"):
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        flavor = module('stock_bfb').prepare_flavor(self.runtime/'source'/'stock')
+        flavor = module('stock_bfb').prepare_flavor(self.runtime/'source')
         hook = '\n'.join(flavor['bfcfgParameters'])
         payloads = re.findall(r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d \| chroot /mnt /bin/bash", hook)
         self.assertEqual(len(payloads), 1)
@@ -1025,7 +1042,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.config['dpu_boot_diagnostics'] = False
         with mock.patch("platform.machine", return_value="aarch64"):
             module("configure").prepare(self.runtime, SNAPSHOT, self.config)
-        flavor = module('stock_bfb').prepare_flavor(self.runtime/'source'/'stock')
+        flavor = module('stock_bfb').prepare_flavor(self.runtime/'source')
         pattern = r"printf '%s' ([A-Za-z0-9+/=]+) \| base64 -d \| chroot /mnt /bin/bash"
         lines = [line for hook in flavor['bfcfgParameters'] for line in hook.splitlines()
                  if re.search(pattern, line)]
@@ -1099,7 +1116,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
         self.assertTrue((example/"cni-image/export-stock.sh").is_file())
         native = json.loads((self.runtime/"native-doca-spec.json").read_text())
         self.assertEqual(native["dpuMode"], "zero-trust")
-        self.assertIn("rshim_install_platform", "\n".join(native["bfcfgParameters"]))
+        self.assertIn("dsx_site_platform", "\n".join(native["bfcfgParameters"]))
         vf_counts = {parameter.split("=", 1)[1]
                      for entry in native["nvconfig"] for parameter in entry["parameters"]
                      if parameter.startswith("NUM_OF_VFS=")}
@@ -1123,7 +1140,7 @@ if name=='install': shutil.copyfile(sys.argv[-2],sys.argv[-1])
                     rom[:2] = b'\x55\xaa'
                     (root/"internal/optionrom/rom/15b3a2dc.efirom").write_bytes(rom)
                 result = subprocess.run(["go", "mod", "edit",
-                    "-replace=github.com/nvidia/dante/src/vm="+sdk], cwd=root,
+                    "-replace=github.com/NVIDIA/vmctl="+sdk], cwd=root,
                     capture_output=True, text=True, timeout=30)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 result = subprocess.run(["go", "run", "-mod=mod", "-buildvcs=false", package], cwd=root,
@@ -1629,8 +1646,8 @@ with open("{work}/calls", "a") as out: out.write(json.dumps(sys.argv[3:]) + "\\n
                 for marker in ["prepared","activated","stack-owned"]:(runtime/marker).touch()
                 preparation_marker=runtime/"stock-targets-prepared"
                 if prepared: preparation_marker.touch()
-                prepare_targets=source/"stock/examples/nico-local/rshim/prepare-targets.sh"
-                prepare_targets.parent.mkdir(parents=True)
+                prepare_targets=source/"dante/prepare-targets.sh"
+                prepare_targets.parent.mkdir(parents=True,exist_ok=True)
                 prepare_calls=runtime/"prepare-targets.called"
                 prepare_targets.write_text(f'printf "%s\\n" "$*" > "{prepare_calls}"\nexit {prepare_outcome}\n')
                 vm=runtime/"vm"

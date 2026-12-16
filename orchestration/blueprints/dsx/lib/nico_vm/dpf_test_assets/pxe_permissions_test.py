@@ -27,6 +27,10 @@ class PXEPermissions(unittest.TestCase):
         self.usr.mkdir(parents=True)
         self.file = self.usr / "fixture"
         self.file.write_text("public source\n")
+        # Set the public checkout modes inside the private temporary directory.
+        # Each negative case then changes just the permission it exercises.
+        for path in self.source.rglob("*"):
+            path.chmod(0o755 if path.is_dir() else 0o644)
         self.assets = self.root / "assets"
         self.assets.mkdir()
         self.scout = self.root / "scout"
@@ -45,8 +49,6 @@ class PXEPermissions(unittest.TestCase):
                               env=self.env, capture_output=True, text=True)
 
     def test_directory_modes_are_build_inputs(self):
-        # Establish a distinct baseline even when the caller's umask is 0002.
-        self.usr.chmod(0o755)
         first = self.calculate()
         self.assertEqual(first.returncode, 0, first.stderr)
         self.usr.chmod(0o775)

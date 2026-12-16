@@ -98,8 +98,11 @@ func run(path string) error {
 	if cfg.StateDir == "" || cfg.MediaListen == "" {
 		return errors.New("config needs stateDir and mediaListen")
 	}
-	if cfg.Stock == nil || cfg.Stock.BFB == "" || cfg.Stock.BFBSHA256 == "" || cfg.Stock.Suffix == "" || cfg.Stock.VM == "" {
+	if cfg.Stock == nil || cfg.Stock.BFB == "" || cfg.Stock.BFBSHA256 == "" || cfg.Stock.Suffix == "" || (cfg.Stock.VM == "" && !cfg.Stock.InGuest) {
 		return errors.New("config needs stockInstall: bfb, bfbSha256, bfcfgSuffix and vm")
+	}
+	if cfg.Stock.InGuest && (cfg.MediaListen != "127.0.0.1:18081" || len(cfg.MediaExtraListen) != 0 || len(cfg.BMCs) != 1 || cfg.BMCs[0].Address != "127.0.0.1") {
+		return errors.New("in-guest installation requires one local BMC and loopback media")
 	}
 	media, err := newMediaStore(filepath.Join(cfg.StateDir, "media"), "http://"+cfg.MediaListen, cfg.Stock.BFB, cfg.MediaClients)
 	if err != nil {
@@ -371,7 +374,11 @@ func (b *bmc) forward(response http.ResponseWriter, request *http.Request, path 
 
 // call sends one request to the BMC as the given identity.
 func (b *bmc) call(method, requestURI string, body []byte, id identity, headers http.Header) (*http.Response, error) {
-	request, err := http.NewRequest(method, "https://"+b.config.Address+requestURI, bytes.NewReader(body))
+	address := b.config.Address
+	if b.stock != nil && b.stock.InGuest {
+		address = net.JoinHostPort(address, "8443")
+	}
+	request, err := http.NewRequest(method, "https://"+address+requestURI, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

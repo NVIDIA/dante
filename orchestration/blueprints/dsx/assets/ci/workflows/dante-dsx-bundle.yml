@@ -181,7 +181,7 @@ jobs:
           go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
           cache-dependency-path: |
             ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
-            ${{ env.PUBLISHER_ROOT }}/src/vm/go.sum
+            ${{ env.PUBLISHER_ROOT }}/ci/vmctl-artifacts/fetch-release.sh
       - name: Install publication prerequisites
         run: |
           python3 workflow-tools/orchestration/.build/dsx/ci/dsx-publication/run-stage.py --stage native-prerequisites -- bash -euo pipefail -c '
@@ -247,7 +247,7 @@ jobs:
           go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
           cache-dependency-path: |
             ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
-            ${{ env.PUBLISHER_ROOT }}/src/vm/go.sum
+            ${{ env.PUBLISHER_ROOT }}/ci/vmctl-artifacts/fetch-release.sh
       - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
         with:
           version: 1.3.4
@@ -328,7 +328,7 @@ jobs:
           go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
           cache-dependency-path: |
             ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
-            ${{ env.PUBLISHER_ROOT }}/src/vm/go.sum
+            ${{ env.PUBLISHER_ROOT }}/ci/vmctl-artifacts/fetch-release.sh
       - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
         with:
           version: 1.3.4
@@ -401,7 +401,7 @@ jobs:
           go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
           cache-dependency-path: |
             ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
-            ${{ env.PUBLISHER_ROOT }}/src/vm/go.sum
+            ${{ env.PUBLISHER_ROOT }}/ci/vmctl-artifacts/fetch-release.sh
       - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
         with:
           version: 1.3.4
@@ -479,7 +479,7 @@ jobs:
           go-version-file: ${{ env.PUBLISHER_ROOT }}/src/dante/go.mod
           cache-dependency-path: |
             ${{ env.PUBLISHER_ROOT }}/src/dante/go.sum
-            ${{ env.PUBLISHER_ROOT }}/src/vm/go.sum
+            ${{ env.PUBLISHER_ROOT }}/ci/vmctl-artifacts/fetch-release.sh
       - uses: oras-project/setup-oras@005458ad77f1c8facd38a094e4af2e69e5607ff4 # v2.0.2
         with:
           version: 1.3.4

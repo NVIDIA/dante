@@ -1,41 +1,58 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Compile the selected vmctl native QEMU publisher without changing its source."""
-import argparse
+"""Build an inactive runtime through vmctl and check its public inventory."""
+import hashlib
+import json
 from pathlib import Path
-import shutil
+import re
 import subprocess
+import sys
 
 
-def prepare(repository, work):
-    source = repository / "src/vm"
-    module = work / "qemu-publisher-source"
-    shutil.copytree(source, module, ignore=shutil.ignore_patterns(".git", "__pycache__"))
-    command = module / "cmd/ci-publish-native-qemu"
-    command.mkdir(parents=True)
-    cache_source = (source / "internal/nativeqemu/cache.go").read_text()
-    if cache_source.count("package nativeqemu\n") != 1:
-        raise ValueError("Selected vmctl native-QEMU cache implementation has changed")
-    (command / "cache.go").write_text(cache_source.replace("package nativeqemu\n", "package main\n", 1))
-    adapter = Path(__file__).with_name("native-qemu") / "main.go.txt"
-    shutil.copyfile(adapter, command / "main.go")
-    shutil.copyfile(adapter.with_name("lifecycle.go.txt"), command / "lifecycle.go")
-    return module
+def verify(directory, arch):
+    manifest = directory / "vmctl-runtime.json"
+    if manifest.is_symlink():
+        raise ValueError("Invalid QEMU manifest")
+    metadata = json.loads(manifest.read_text())
+    key = metadata["build_id"]
+    if (not re.fullmatch("[0-9a-f]{64}", key) or metadata["host_architecture"] != arch
+            or not metadata["version"] or not metadata["files"]):
+        raise ValueError("Invalid QEMU runtime identity")
+    files = {}
+    for path in directory.rglob("*"):
+        if path == manifest:
+            continue
+        if path.is_symlink():
+            target = path.readlink()
+            if target.is_absolute() or not path.resolve(strict=True).is_relative_to(directory):
+                raise ValueError("Unsafe QEMU symlink")
+            data = b"symlink:" + bytes(target)
+        elif path.is_dir():
+            continue
+        elif path.is_file():
+            data = path.read_bytes()
+        else:
+            raise ValueError("Unexpected QEMU file")
+        files[path.relative_to(directory).as_posix()] = hashlib.sha256(data).hexdigest()
+    if files != metadata["files"]:
+        raise ValueError("QEMU runtime inventory mismatch")
+    return {"verified": True, "platform": "linux/" + arch, "input_key": "sha256:" + key,
+            "qemu_version": metadata["version"]}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("repository", "work", "registry"):
-        parser.add_argument(name)
-    args = parser.parse_args()
-    work = Path(args.work).resolve()
-    module = prepare(Path(args.repository).resolve(), work)
-    binary = work / "native-qemu-publish"
-    subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false", "-o", str(binary),
-                    "./cmd/ci-publish-native-qemu"], cwd=module, check=True)
-    subprocess.run([str(binary), str(work), args.registry, str(work / "reports/native-qemu.json")], check=True)
+def build(work, arch):
+    output = work / "qemu-builds"
+    output.mkdir()
+    result = subprocess.run([work / "bin/vm", "host", "qemu-build", output],
+                            stdout=subprocess.PIPE, text=True, check=True)
+    directory = Path(result.stdout.strip()).resolve(strict=True)
+    if directory.parent != output:
+        raise ValueError("Unexpected QEMU runtime directory")
+    report = verify(directory, arch)
+    directory.rename(work / "native-qemu")
+    (work / "reports/native-qemu.json").write_text(json.dumps(report) + "\n")
 
 
 if __name__ == "__main__":
-    main()
+    build(Path(sys.argv[1]).resolve(), sys.argv[2])

@@ -181,7 +181,7 @@ Bootstrap installs the following shared prerequisites before recording
 
 | Prerequisite | Installation and validation |
 | --- | --- |
-| Developer tools | Git, Make, just 1.39.0, ripgrep, binutils, Python/PyYAML/venv and build-essential. Go 1.26.7 matches `src/vm/go.mod`; the release checksum is verified. Node.js 22.23.3/npm supports the UI build and uses pinned release checksums. Both Go and C programs are compiled and run as `ubuntu`; a representative DANTE Justfile is parsed and executed. |
+| Developer tools | Git, Make, just 1.39.0, ripgrep, binutils, Python/PyYAML/venv and build-essential. Go 1.26.10 matches the pinned OSS vmctl module; the release checksum is verified. Node.js 22.23.3/npm supports the UI build and uses pinned release checksums. Both Go and C programs are compiled and run as `ubuntu`; a representative DANTE Justfile is parsed and executed. |
 | VM build dependencies | Meson, Ninja, pkg-config, QEMU development libraries, Arm cross-compiler, xorriso, skopeo, networking and archive tools. |
 | Containers and charts | Docker, Buildx, Compose, Helm 3.21.4 and Helmfile 1.7.4; release archives are checksum-verified and Docker is checked as `ubuntu`. |
 | Virtualization | Non-root read/write access to KVM and vhost-vsock, persistent vsock module and device permissions, passwordless sudo, and at least 300 GiB free build storage. |
@@ -284,7 +284,7 @@ copies:
 | --- | --- |
 | `ssh.ip_address` | The host's public SSH address when running from your workstation. |
 | Registry addresses throughout the file | Keep the host's **private** address generated above, reachable from the host and modeled guests. |
-| `deploy-nico.install-nico-vm-prereqs.remote_vm_source_path` | Absolute host path to `src/vm` from the same reviewed DANTE revision. Stage that source on the host first; DANTE builds the native runtime. Do not also set a binary override. |
+| `deploy-nico.install-nico-vm-prereqs.remote_vm_source_path` | Absolute host path to a staged OSS vmctl checkout. Alternatively, set only `vm_source_revision` to the full public commit SHA for a remote build. |
 | `tofu.iac_directory` | Absolute DANTE `iac` path visible to the DANTE process; `/dante/iac` in the local-run container. |
 
 After staging the reviewed VM source, set `REMOTE_VM_SOURCE_PATH` to its

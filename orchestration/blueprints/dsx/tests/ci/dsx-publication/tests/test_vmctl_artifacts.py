@@ -75,6 +75,30 @@ def fixture(root, architecture="arm64", key_prefix="sha256:", modern=False):
     return report
 
 
+class PublicCommandTests(unittest.TestCase):
+    def test_device_upload_uses_verified_digest(self):
+        registry = mock.Mock()
+        registry.resolve.side_effect = [None, DIGEST]
+        root = Path("/work")
+        ref = REPOSITORY + "/vmctl-devices:inputs-" + DIGEST[7:]
+        with mock.patch.object(publisher.subprocess, "run") as run:
+            publisher.upload_entry(root, {"kind": "devices", "canonical_reference": ref,
+                                           "expected_digest": DIGEST}, registry, "amd64")
+        run.assert_called_once_with([root / "bin/vm", "--state-dir", root / "state",
+                                     "devices", "push", DIGEST, ref], cwd=root / "state", check=True)
+
+    def test_existing_image_must_match_local_identity(self):
+        registry = mock.Mock()
+        registry.resolve.return_value = DIGEST
+        ref = REPOSITORY + "/vmctl-images:inputs-" + "b"*64
+        entry = {"kind": "images", "canonical_reference": ref, "image_hash": "c"*64, "input_key": "b"*64}
+        with mock.patch.object(publisher.subprocess, "run") as run:
+            run.return_value.stdout = json.dumps({"vm_hash": "d"*64})
+            with self.assertRaisesRegex(ValueError, "Remote blank disk"):
+                publisher.upload_entry(Path("/work"), entry, registry, "arm64")
+            self.assertEqual(run.call_args.args[0][-4:], ["image", "inspect", "--remote", ref])
+
+
 class InventoryTests(unittest.TestCase):
     def test_current_source_includes_direct_uefi_and_standalone_firmware(self):
         with tempfile.TemporaryDirectory() as directory:

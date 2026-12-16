@@ -7,6 +7,8 @@ SPDX-License-Identifier: Apache-2.0
 
 ## Overview
 
+The minimum supported OS for the SSH target host is Ubuntu 24.04 LTS.
+
 `deploy-nico` deploys a complete NVIDIA Infrastructure Controller (NICo) lab
 on the configured SSH host with a single task. It checks out and builds the
 unified `infra-controller` source, starts a registry and a Kubernetes cluster,
@@ -201,7 +203,7 @@ Checks the checkout, operating system, architecture, required commands, and
 free disk space before building. DANTE does not install host-owned tools. The
 default command list is Git, Make, Docker, and Helmfile; the later VM stages
 additionally require `docker info` and `docker buildx version` to succeed for
-the SSH user. On a new Ubuntu 22.04 or 24.04 host, install Git, Make, Snap, SSH,
+the SSH user. On a new host, install Git, Make, Snap, SSH,
 Docker Engine with the Buildx plugin (from Docker's official apt repository),
 and Helmfile, add the SSH user to the `docker` group, and reconnect before
 running the task. The filesystem containing `source_path` must meet
@@ -964,11 +966,11 @@ to one homogeneous CPU class on ARM64), and finishes with `vm doctor`. Package,
 `kvm` group, and lingering ownership markers let `uninstall-nico-vm-prereqs`
 remove only what DANTE added.
 
-The host scripts that later stages run support Python 3.10.12 or later, so an
-Ubuntu 22.04 host needs current `jammy-updates` packages (Ubuntu 22.04.0 ships
-3.10.4, which lacks the `tarfile` extraction filters). Python 3.10 has no
-`tomllib`, so the stage also installs `python3-tomli`, which the DPF scripts
-use in its place.
+The pinned vmctl release selects its managed QEMU runtime. If you supply
+a custom vm binary, it must select QEMU 8.0 or later for managed passt
+networking. DANTE no longer overrides QEMU for older hosts. If a previous
+installation created `55-dante-native-qemu.conf`, run that version's
+`uninstall-nico-vm-prereqs` before upgrading to remove the override.
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |

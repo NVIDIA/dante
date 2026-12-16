@@ -4,7 +4,6 @@
 """Verify and materialize the same source inventory used by DANTE's DPF archive."""
 import argparse
 import hashlib
-import importlib.util
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -52,7 +51,7 @@ def prepare(repository, destination):
         data = original
         # Matches configure_device_modules in DANTE's adapter/configure.py.
         if path.suffix == ".go" or path.name == "go.mod":
-            data = data.replace(b"github.com/nvidia-dev/vmctl", b"github.com/nvidia/dante/src/vm")
+            data = data.replace(b"github.com/nvidia-dev/vmctl", b"github.com/NVIDIA/vmctl")
         rewritten += data != original
         path.write_bytes(data)
         executable = original.startswith(b"#!") or path.suffix in (".sh", ".py") or path.name == "build"
@@ -65,15 +64,6 @@ def prepare(repository, destination):
     helper = repository / "src/dante/pkg/dsx/nico_vm/assets/adapter/helper-cache.sh"
     (adapter / "helper-cache.sh").write_bytes(helper.read_bytes())
     (adapter / "helper-cache.sh").chmod(0o755)
-    helper_adapter = helper.with_name("configure-helpers.py")
-    (adapter / helper_adapter.name).write_bytes(helper_adapter.read_bytes())
-    (adapter / helper_adapter.name).chmod(0o755)
-    spec = importlib.util.spec_from_file_location("configure_helpers", helper_adapter)
-    module = importlib.util.module_from_spec(spec)
-    # This directory is embedded into DANTE; importing must not create pyc
-    # files that would contaminate the next source archive.
-    exec(compile(helper_adapter.read_bytes(), str(helper_adapter), "exec"), module.__dict__)
-    module.configure(destination)
     return {
         "verified_files": len(verified),
         "rewritten_files": rewritten,

@@ -46,18 +46,5 @@ Path(sys.argv[1]).write_text(json.dumps({"publisher_commit": sys.argv[2], "bundl
 PY
 bash "$script_dir/build-vmctl.sh" "$source_dir" "$run_dir/build" "$DSX_REPOSITORY"
 
-# The source builder publishes all device/helper packages. Package its matching
-# executable too, using vmctl's directory format and immutable input identity.
-vm="$run_dir/build/bin/vm"
-state="$run_dir/build/state"
-mkdir -m 755 "$run_dir/build/cli"
-install -m 755 "$vm" "$run_dir/build/cli/vm"
-install -m 755 "$run_dir/build/bin/vm-library" "$run_dir/build/cli/vm-library"
-(
-  cd "$state"
-  key=$("$vm" --state-dir "$state" artifacts key --input "$run_dir/build/cli" --arg 'package=vmctl-cli')
-  "$vm" --state-dir "$state" artifacts push --kind cli --key "$key" --directory "$run_dir/build/cli"
-  printf '%s\n' "$key" > "$run_dir/build/reports/cli-key"
-)
 python3 "$script_dir/vmctl-artifacts.py" publish "$run_dir/build" "$DSX_REPOSITORY" \
   "$DSX_BUNDLE_TAG" "$source_sha" "$DOCKER_CONFIG/config.json" "$run_dir/reports/vmctl-$DSX_VMCTL_ARCH.json"

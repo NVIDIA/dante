@@ -27,7 +27,7 @@ build_vmctl_devices() {
     for name in 15b3a2dc.efirom COPYING.ipxe SOURCE.json; do
       install -m 644 "$source_root/devices/mlx5/internal/optionrom/rom/$name" "$rom_directory/$name"
     done
-    key=$("$VM_BIN" --state-dir "$VM_STATE_DIR" artifacts key --input "$rom_directory" --arg 'package=mlx5-arm64-option-rom')
+    key=$(cd "$rom_directory" && sha256sum 15b3a2dc.efirom COPYING.ipxe SOURCE.json | sha256sum | cut -d' ' -f1)
     python3 - "$work_root/reports/firmware.json" "$key" "$rom_directory" <<'PY'
 import hashlib, json, sys
 from pathlib import Path
@@ -41,7 +41,6 @@ Path(sys.argv[1]).write_text(json.dumps([{
     "sha256": digest, "provenance": provenance,
 }], indent=2) + "\n")
 PY
-    "$VM_BIN" --state-dir "$VM_STATE_DIR" artifacts push --kind firmware --key "$key" --directory "$rom_directory"
   fi
   for ((index=0; index<${#packages[@]}; index++)); do
     "$VM_BIN" --state-dir "$VM_STATE_DIR" devices build "$source_root/${packages[index]}" | tee "$work_root/reports/${names[index]}.digest"
@@ -94,18 +93,14 @@ backend_cc=${DPU_CC:-aarch64-linux-gnu-gcc}
 backend_amd64_cc=${AMD64_CC:-x86_64-linux-gnu-gcc}
 for tool in go python3 gcc g++ sha256sum install "$backend_cc" "$backend_amd64_cc"; do command -v "$tool" >/dev/null || { echo "Missing build tool: $tool" >&2; exit 1; }; done
 mkdir -p "$work/bin" "$work/reports" "$work/state"
-export GOWORK=off GOTOOLCHAIN=go1.26.7 GOFLAGS=-buildvcs=false
+export GOWORK=off GOTOOLCHAIN=go1.26.10 GOFLAGS=-buildvcs=false
 export VM_BIN="$work/bin/vm" VM_STATE_DIR="$work/state"
 export DANTE_DPF_SOURCE="$work/source"
 python3 "$repository/ci/vmctl-artifacts/prepare-sources.py" --repository "$repository" \
   --output "$DANTE_DPF_SOURCE" --report "$work/reports/source-preparation.json"
-python3 - "$VM_STATE_DIR/.vm.cfg" "$registry" <<'PY'
-import json, sys
-from pathlib import Path
-Path(sys.argv[1]).write_text("artifact-registry: " + json.dumps(sys.argv[2]) + "\nartifact-publish: true\n")
-PY
 (
-  cd "$repository/src/vm"
+  bash "$repository/ci/vmctl-artifacts/fetch-release.sh" "$work/vmctl"
+  cd "$work/vmctl"
   CGO_ENABLED=1 GOOS=linux GOARCH="$host_arch" go build -mod=readonly -trimpath -buildvcs=false -o "$VM_BIN" ./cmd/vm
   CGO_ENABLED=1 GOOS=linux GOARCH="$host_arch" go build -mod=readonly -trimpath -buildvcs=false -o "$work/bin/vm-library" ./cmd/vm-library
 )
@@ -144,4 +139,5 @@ if [[ $host_arch == amd64 ]]; then
   python3 "$script_dir/build-blank-disks.py" "$repository" "$work"
 fi
 export VMCTL_QEMU_JOBS=${VMCTL_QEMU_JOBS:-$(nproc)}
-python3 "$script_dir/build-native-qemu.py" "$repository" "$work" "$registry"
+python3 "$script_dir/build-native-qemu.py" "$work" "$host_arch"
+python3 "$script_dir/vmctl-artifacts.py" upload "$work" "$registry" "$DSX_BUNDLE_TAG" "$DOCKER_CONFIG/config.json"

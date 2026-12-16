@@ -61,7 +61,7 @@ imported from NVIDIA's vmctl-library `584fbdde7454a907425876c4ab349c5c4fddff4d`
 that revision except for one Containerfile comment, which names
 `build-bmc-mock.sh` instead of `assemble.sh`, and `adapter/testdata/vm-bmc-virsh`,
 which accepts only the argument forms that DANTE's `vm-bmc-virsh` shim accepts
-and renders the bmc-mock drives (see the shim note in `src/vm/UPSTREAM.md`).
+and renders the bmc-mock drives.
 Compare the copies with that revision when the adapter is refreshed. The copies keep their upstream copyright and MIT
 license notices, and `THIRD_PARTY_NOTICE` lists them; the image license label
 is `MIT AND Apache-2.0`, as upstream. `vmctl-bmc-runtime.patch` was removed, and the default
@@ -152,29 +152,24 @@ serial must match their host's inventory, refuse it at startup.
 `nico-local/bmc/run-bmc.sh` passes it only when `BMC_CHASSIS_SERIAL` is set,
 so a BMC without the setting reports the serial it did before.
 
-DPF source inputs from vmctl `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c`
-live in `reference`, with host adaptation scripts in `adapter` and only DPU
-image inputs and the stack in `../../nico_dpf/assets`. The importer manifest
-records each raw input and its storage path. DANTE's existing BMC recipe
-replaces the upstream BMC recipes; service images remain owned by
-`build-nico-images`. See `src/vm/UPSTREAM.md` for runtime provenance.
+## NICo DPF inputs
 
-On 2026-10-13 the embedded native devices and their runtime dependencies were
-refreshed to `942b5e663d9559ff15d722cce1fbdae8a7a054c5`, matching `src/vm`.
-The profile and image recipes retain their existing inputs. The manifest's
-`runtime_source_revision` identifies the new runtime inputs separately from
-the profile's `source_revision`. Use the importer's `--runtime-only` mode to
-repeat this scoped refresh without replacing the profile.
+DANTE maintains the NICo scenario in `reference/examples/nico-local-dpf`,
+based on the Apache-2.0 vmctl core profile from
+`c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c`. It uses the stack and DPU
+configuration in `../../nico_dpf/assets`. The deployment phases, service
+verification and BFB publication are maintained in this repository. The
+Redfish proxy and installer configuration are shared with the DSX simulator
+under `../../dsx_os_sim/assets/site`. The controller CLI and shim pins are
+maintained separately in `assets/ci/vmctl-artifacts/fetch-release.sh`.
 
-On 2026-09-08 the embedded Packer recipes were aligned with vmctl's current
-recipe metadata contract. Runtime image metadata now uses reserved top-level
-`local.vm_*` values, and the retired manifest post-processor and
-`packer-manifest.json` cache dependency are intentionally absent.
+The DSX blueprint's `source_inputs` selects device, SDK, and recipe inputs
+from checksum-pinned vmctl core and library archives. Local inputs take
+precedence, then archives in declaration order. Upstream example trees are
+excluded. Go source is stored as data with a `.txt` suffix until staging.
+Assembly generates `manifest.json` in the disposable build tree. Both the
+deployment archive and publication build validate its file digests.
 
-The production source for `vm` and `vm-bmc-virsh` now lives under DANTE's
-top-level `src/` tree. `Dockerfile.dante` cross-compiles those tools into
-`/dante/src/nico-vm-tools`; the lifecycle client streams the `vm` executable
-matching the controller/managed-host architecture and the amd64 BMC adapter to
-the managed host and records their content digests. No vm source checkout is
-required on the target host. The NVUE DPU shim (`nico-hardware-shim`,
-`nico-flint`) that the non-DPF DPUs ran has been removed.
+To update dependencies, change the relevant commit and archive digest together
+in `blueprint.yaml`. Run `just build-blueprint dsx` and `just test-blueprint dsx`
+from `orchestration/`, then verify the new media in a fresh NICo deployment.

@@ -41,7 +41,7 @@ development container definitions live under `orchestration/build/just/` and
 
 The former root `src/`, `iac/`, `scripts/`, `tests/` and `ci/` source layouts
 are retired. Canonical IaC is under each owning blueprint's `assets/iac/`.
-Historical import/module destinations such as `src/vm/` exist only inside an
+Historical import/module destinations such as `src/dante/` exist only inside an
 assembled distribution. Preserve local caches and operational artifacts outside
 the checkout when removing old layout remnants.
 
@@ -86,7 +86,7 @@ library. The checked-in schema is `build/schemas/blueprint.schema.json`.
 
 Mounts preserve the historical Go module and package destinations. For example,
 DSX library code under `blueprints/dsx/lib/nico/` assembles at
-`src/dante/pkg/dsx/nico/`; the native vmctl module assembles at `src/vm/`.
+`src/dante/pkg/dsx/nico/`. DSX fetches the pinned vmctl source at build time.
 The generic Helm artifact cache was moved once to `pkg/chartcache`, with its
 consumers updated in source. Assembly never rewrites imports or patches engine
 implementation files.

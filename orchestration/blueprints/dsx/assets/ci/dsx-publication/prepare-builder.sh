@@ -18,8 +18,9 @@ prepare_vm_binary() {
   # The source-built publisher does not contain Dockerfile.dante's tools bundle.
   # Build the matching host CLI so optional DPF PXE helpers can reuse artifacts.
   (
-    cd "$source_dir/src/vm" || exit 1
-    GOWORK=off GOTOOLCHAIN=go1.26.7 CGO_ENABLED=1 GOOS=linux GOARCH="$architecture" \
+    bash "$source_dir/ci/vmctl-artifacts/fetch-release.sh" "$run_dir/vmctl" || exit 1
+    cd "$run_dir/vmctl" || exit 1
+    GOWORK=off GOTOOLCHAIN=go1.26.10 CGO_ENABLED=1 GOOS=linux GOARCH="$architecture" \
       go build -mod=readonly -trimpath -buildvcs=false -o "$binary" ./cmd/vm
   ) || return $?
   export VM_BIN="$binary"

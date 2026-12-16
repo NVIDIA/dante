@@ -4,20 +4,56 @@
 package nico_vm
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
-const vendoredVMSource = "../../../../vm"
+// The SDK and host contract tests share one checksum-verified source tree.
+var releaseTemp string
+var fetchVMRelease = sync.OnceValues(func() (string, error) {
+	dir, err := os.MkdirTemp("", "dante-vmctl-test-*")
+	if err != nil {
+		return "", err
+	}
+	releaseTemp = dir
+	source := filepath.Join(dir, "vmctl")
+	cmd := exec.Command("bash", "../../../../../ci/vmctl-artifacts/fetch-release.sh", source)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("fetch vmctl release: %w\n%s", err, output)
+	}
+	return source, nil
+})
 
-func readVendoredVMFile(t *testing.T, name string) string {
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if releaseTemp != "" {
+		if err := os.RemoveAll(releaseTemp); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			code = 1
+		}
+	}
+	os.Exit(code)
+}
+
+func vmReleaseSource(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join(vendoredVMSource, name))
+	path, err := fetchVMRelease()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func readVMReleaseFile(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(vmReleaseSource(t), name))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,19 +71,19 @@ func submatch(t *testing.T, pattern, text, name string) string {
 
 // vm doctor fails unless passt is at vm's pinned release path; DANTE runs
 // vm host setup with --skip-deps, so DANTE must install that same release.
-func TestPasstPinMatchesVendoredVMRequirement(t *testing.T) {
-	hostcheck := readVendoredVMFile(t, "internal/hostcheck/live.go")
+func TestPasstPinMatchesReleasedVMRequirement(t *testing.T) {
+	hostcheck := readVMReleaseFile(t, "internal/hostcheck/live.go")
 	if !strings.Contains(hostcheck, `{Name: "passt", Executable: passt.Executable, Required: true}`) {
-		t.Fatal("vendored vm no longer requires passt at passt.Executable; update installPasstRemoteScript")
+		t.Fatal("pinned vmctl no longer requires passt at passt.Executable; update installPasstRemoteScript")
 	}
-	installer := readVendoredVMFile(t, "internal/clients/passt/install.go")
+	installer := readVMReleaseFile(t, "internal/clients/passt/install.go")
 	version := submatch(t, `const Version = "([^"]+)"`, installer, "passt install.go")
 	prefix := submatch(t, `const Executable = "([^"]+)" \+ Version \+ "/passt"`, installer, "passt install.go")
-	script := readVendoredVMFile(t, "internal/clients/passt/install.sh")
+	script := readVMReleaseFile(t, "internal/clients/passt/install.sh")
 	url := submatch(t, `(?m)^\s*(https://\S+\.tar\.xz)\s*$`, script, "passt install.sh")
 	sha := submatch(t, `(?m)^expected=([0-9a-f]{64})$`, script, "passt install.sh")
 	if passtVersion != version || passtExecutable != prefix+version+"/passt" || passtSourceURL != url || passtSourceSHA256 != sha {
-		t.Fatalf("DANTE passt pin (%s, %s, %s, %s) differs from vendored vm (%s, %s, %s, %s)",
+		t.Fatalf("DANTE passt pin (%s, %s, %s, %s) differs from pinned vmctl (%s, %s, %s, %s)",
 			passtVersion, passtExecutable, passtSourceURL, passtSourceSHA256, version, prefix+version+"/passt", url, sha)
 	}
 }
@@ -108,27 +144,22 @@ var rshimLoaderToolPackages = map[string]string{
 // VM image builds compile the RShim EFI loader on the VM host, and vm host
 // setup runs with --skip-deps, so DANTE's package list must provide its tools.
 func TestRuntimePackagesProvideRShimLoaderBuildTools(t *testing.T) {
-	const loader = "devices/rshim/bootmedia/loader/build.sh"
-	for _, path := range []string{
-		filepath.Join(vendoredVMSource, loader),
-		filepath.Join("assets/reference", loader),
-	} {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
+	const path = "assets/reference/devices/rshim/bootmedia/loader/build.sh"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := strings.Fields(submatch(t, `(?m)^for tool in ([^;]+); do$`, string(data), path))
+	if len(tools) == 0 {
+		t.Fatalf("%s: no required tools found", path)
+	}
+	for _, tool := range tools {
+		pkg, known := rshimLoaderToolPackages[tool]
+		if !known {
+			t.Fatalf("%s requires %s; add its package to runtimePackages and rshimLoaderToolPackages", path, tool)
 		}
-		tools := strings.Fields(submatch(t, `(?m)^for tool in ([^;]+); do$`, string(data), path))
-		if len(tools) == 0 {
-			t.Fatalf("%s: no required tools found", path)
-		}
-		for _, tool := range tools {
-			pkg, known := rshimLoaderToolPackages[tool]
-			if !known {
-				t.Fatalf("%s requires %s; add its package to runtimePackages and rshimLoaderToolPackages", path, tool)
-			}
-			if !slices.Contains(runtimePackages, pkg) {
-				t.Fatalf("%s requires %s, but runtimePackages lacks %s", path, tool, pkg)
-			}
+		if !slices.Contains(runtimePackages, pkg) {
+			t.Fatalf("%s requires %s, but runtimePackages lacks %s", path, tool, pkg)
 		}
 	}
 }
@@ -149,18 +180,18 @@ func TestRuntimePackagesProvideStockBFBPublisherTools(t *testing.T) {
 	}
 }
 
-// VM image builds compile native devices, which the vendored vm builds only
+// VM image builds compile native devices, which the pinned vmctl builds only
 // with Go at least godevice's minimum: its managed toolchain or a new enough
 // go on PATH. vm host setup runs with --skip-deps, so DANTE must request the
 // managed toolchain with --device-builds.
-func TestHostSetupRequestsVendoredVMDeviceBuildToolchain(t *testing.T) {
-	commands := readVendoredVMFile(t, "internal/cli/command_tree.go")
+func TestHostSetupRequestsReleasedVMDeviceBuildToolchain(t *testing.T) {
+	commands := readVMReleaseFile(t, "internal/cli/command_tree.go")
 	if !strings.Contains(commands, `boolOption("device-builds",`) {
-		t.Fatal("vendored vm no longer offers host setup --device-builds; update configureHostPolicyRemoteScript")
+		t.Fatal("pinned vmctl no longer offers host setup --device-builds; update configureHostPolicyRemoteScript")
 	}
-	setup := readVendoredVMFile(t, "internal/host/setup.go")
+	setup := readVMReleaseFile(t, "internal/host/setup.go")
 	if !regexp.MustCompile(`(?s)if options\.DeviceBuilds \{\s*if !options\.SkipDeps \{.*?\}\s*install := m\.InstallGo`).MatchString(setup) {
-		t.Fatal("vendored vm no longer installs its Go toolchain with --device-builds --skip-deps; update configureHostPolicyRemoteScript")
+		t.Fatal("pinned vmctl no longer installs its Go toolchain with --device-builds --skip-deps; update configureHostPolicyRemoteScript")
 	}
 	script := configureHostPolicyRemoteScript("/home/devtech1/nico/vm/bin/vm", 1001)
 	if !strings.Contains(script, "setup_options+=(--device-builds)") || !strings.Contains(script, `host setup "${setup_options[@]}" --skip-deps`) {

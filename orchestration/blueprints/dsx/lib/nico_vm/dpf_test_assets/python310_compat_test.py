@@ -31,17 +31,13 @@ ROOTS = [
     ASSETS / 'nico-local',
     ASSETS / 'nico-e2e',
     ASSETS / 'reference/examples',
-    ASSETS / 'reference/stock/examples',
     ASSETS / 'reference/devices/rshim',
-    REPOSITORY / 'src/vm/devices/rshim',
     REPOSITORY / 'ci/dsx-publication',
     REPOSITORY / 'src/dante/pkg/nvcf_sample',
 ]
 
 # Files that never run on a Python 3.10 host. Each entry states where it runs.
 EXCLUDED = {
-    # Upstream profile test; DANTE does not run it.
-    'reference/stock/examples/nico-local/rshim/profile-test.py',
 }
 
 

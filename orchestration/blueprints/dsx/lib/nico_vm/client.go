@@ -660,10 +660,8 @@ printf '%s\n' "${setup_output}" | grep -Fqx -- "${expected_linger}" || {
 
 func installVMDaemonRemoteScript(vmBinary string) string {
 	affinityScript := configureARMVMDaemonKVMRemoteScript(vmBinary, "/sys/devices/system/cpu", "/usr/bin/sg")
-	nativeQEMUScript := configureVMDaemonNativeQEMURemoteScript(vmBinary, nativeQEMUBinDirectory)
 	return fmt.Sprintf(`
 vm_binary=%s
-%s
 %s
 %s
 # locate_vm_daemon_process sets daemon_pid to the vm daemon process below the
@@ -736,169 +734,7 @@ if [ -n "${dante_kvm_affinity}" ]; then
     exit 1
   }
 fi
-%s
-`, shellQuote(vmBinary), affinityScript, nativeQEMUScript, setupVMDaemonRemoteScript, verifyVMDaemonNativeQEMURemoteScript)
-}
-
-// verifyVMDaemonNativeQEMURemoteScript runs after vm setup restarts the daemon.
-// For each variable that the native QEMU drop-in sets, it checks that the
-// loaded unit and the running vm daemon process carry the effective value:
-// the last drop-in in lexical order that sets the variable wins, so a VMaaS
-// 60- override of the aarch64 QEMU is expected. A drop-in that the user
-// manager does not read, or a launcher that drops the variable, fails Install
-// here instead of at the first guest start.
-const verifyVMDaemonNativeQEMURemoteScript = `
-if [ -n "${native_qemu_environment}" ]; then
-  [ -n "${daemon_pid:-}" ] || locate_vm_daemon_process
-  native_qemu_loaded_environment="$(systemctl --user show vm-daemon.service -p Environment --value)"
-  while IFS= read -r native_qemu_line; do
-    [ -n "${native_qemu_line}" ] || continue
-    native_qemu_entry="${native_qemu_line#Environment=}"
-    native_qemu_variable="${native_qemu_entry%%=*}"
-    native_qemu_expected=""
-    for native_qemu_conf in "${native_qemu_directory}"/*.conf; do
-      [ -f "${native_qemu_conf}" ] || continue
-      native_qemu_value="$(sed -n "s/^Environment=${native_qemu_variable}=//p" "${native_qemu_conf}" | tail -n 1)"
-      [ -z "${native_qemu_value}" ] || native_qemu_expected="${native_qemu_value}"
-    done
-    case " ${native_qemu_loaded_environment} " in
-      *" ${native_qemu_variable}=${native_qemu_expected} "*) ;;
-      *)
-        echo "vm-daemon.service does not load ${native_qemu_variable}=${native_qemu_expected}: ${native_qemu_loaded_environment:-no Environment}" >&2
-        exit 1
-        ;;
-    esac
-    tr '\0' '\n' <"/proc/${daemon_pid}/environ" | grep -Fqx -- "${native_qemu_variable}=${native_qemu_expected}" || {
-      echo "vm user runtime daemon (PID ${daemon_pid}) does not run with ${native_qemu_variable}=${native_qemu_expected}" >&2
-      exit 1
-    }
-    printf 'vm-daemon runs with %s=%s\n' "${native_qemu_variable}" "${native_qemu_expected}"
-  done <<<"${native_qemu_environment}"
-fi
-`
-
-// nativeQEMUBinDirectory holds the QEMU that vm host setup --native-devices
-// installs (src/vm internal/nativeqemu Root + "/current/bin").
-const nativeQEMUBinDirectory = "/usr/local/lib/vm/qemu/current/bin"
-
-// nativeQEMUDropInName sorts before the VMaaS host QEMU drop-in
-// (vmaas.HostQEMUDropInName), so an install-vmaas-host-qemu override wins.
-const nativeQEMUDropInName = "55-dante-native-qemu.conf"
-
-// configureVMDaemonNativeQEMURemoteScript points vm-daemon.service at vm's own
-// QEMU for each guest architecture whose system QEMU is older than 8.0.
-//
-// vm starts machines without native devices with the qemu-system-<arch> on
-// PATH, and managed passt egress needs QEMU 8.0 or newer. Ubuntu 22.04 ships
-// QEMU 6.2, so the lab's BMC guests failed to start there ("QEMU is too old for
-// managed passt networking"). vm reads VM_QEMU_SYSTEM_AARCH64 and
-// VM_QEMU_SYSTEM_X86_64 from the daemon environment; vm host setup
-// --native-devices has already installed the QEMU this selects. Hosts whose
-// system QEMU is 8.0 or newer keep it, and a stale managed drop-in is removed.
-//
-// When the system QEMU is older than 8.0 and vm's QEMU is missing or also too
-// old, Install fails here, before any guest starts, if the runtime offers
-// vm host setup --native-devices (and so uses managed passt). Older runtimes
-// without that option keep the system QEMU, as before.
-func configureVMDaemonNativeQEMURemoteScript(vmBinary, nativeBinDirectory string) string {
-	return fmt.Sprintf(`
-native_qemu_vm_binary=%s
-dante_native_qemu_bin=%s
-native_qemu_runtime_supported=false
-if native_qemu_host_setup_help="$("${native_qemu_vm_binary}" host setup --help 2>/dev/null)" &&
-   printf '%%s\n' "${native_qemu_host_setup_help}" | grep -q -- '--native-devices'; then
-  native_qemu_runtime_supported=true
-fi
-native_qemu_version() {
-  # Accept only the X.Y.Z form that vm's own version parser accepts; any
-  # other output counts as an old or unusable QEMU.
-  "$1" --version 2>/dev/null | sed -n -E 's/^QEMU emulator version ([0-9]+\.[0-9]+\.[0-9]+)([-+][0-9A-Za-z.+-]*)?([[:space:]].*)?$/\1/p' | head -n 1 || true
-}
-if [ -n "${XDG_CONFIG_HOME:-}" ]; then
-  native_qemu_config_home="${XDG_CONFIG_HOME}"
-else
-  test -n "${HOME:-}" || { echo "HOME is required to configure the vm-daemon.service QEMU" >&2; exit 1; }
-  native_qemu_config_home="${HOME}/.config"
-fi
-case "${native_qemu_config_home}" in
-  /*) ;;
-  *) echo "vm user configuration directory is not absolute: ${native_qemu_config_home}" >&2; exit 1 ;;
-esac
-native_qemu_directory="${native_qemu_config_home}/systemd/user/vm-daemon.service.d"
-native_qemu_dropin="${native_qemu_directory}/%s"
-native_qemu_marker="# Managed by DANTE install-nico-vm-prereqs for managed passt networking."
-if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
-  [ -f "${native_qemu_dropin}" ] && [ ! -L "${native_qemu_dropin}" ] || {
-    echo "refusing invalid DANTE native QEMU drop-in: ${native_qemu_dropin}" >&2
-    exit 1
-  }
-  IFS= read -r installed_native_qemu_marker < "${native_qemu_dropin}" || true
-  [ "${installed_native_qemu_marker}" = "${native_qemu_marker}" ] || {
-    echo "refusing unmanaged native QEMU drop-in: ${native_qemu_dropin}" >&2
-    exit 1
-  }
-fi
-# vm-daemon.service sets no PATH, so the daemon finds qemu-system-<arch> on the
-# user manager's PATH. This shell's PATH also has ~/.local/bin and ~/bin, so
-# probe the manager's PATH, or systemd's default when the manager is down.
-native_qemu_daemon_path="$(systemctl --user show-environment 2>/dev/null | sed -n 's/^PATH=//p' | head -n 1 || true)"
-if [ -z "${native_qemu_daemon_path}" ]; then
-  native_qemu_daemon_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-fi
-IFS=: read -r -a native_qemu_daemon_path_entries <<<"${native_qemu_daemon_path}"
-native_qemu_environment=""
-for native_qemu_architecture in aarch64 x86_64; do
-  native_qemu_executable="${dante_native_qemu_bin}/qemu-system-${native_qemu_architecture}"
-  system_qemu=""
-  for native_qemu_path_entry in "${native_qemu_daemon_path_entries[@]}"; do
-    case "${native_qemu_path_entry}" in /*) ;; *) continue ;; esac
-    if [ -f "${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}" ] && [ -x "${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}" ]; then
-      system_qemu="${native_qemu_path_entry}/qemu-system-${native_qemu_architecture}"
-      break
-    fi
-  done
-  system_qemu_version=""
-  if [ -n "${system_qemu}" ]; then
-    system_qemu_version="$(native_qemu_version "${system_qemu}")"
-  fi
-  if [ -n "${system_qemu_version}" ] && [ "${system_qemu_version%%%%.*}" -ge 8 ]; then
-    continue
-  fi
-  native_qemu_executable_version=""
-  if [ -f "${native_qemu_executable}" ] && [ -x "${native_qemu_executable}" ]; then
-    native_qemu_executable_version="$(native_qemu_version "${native_qemu_executable}")"
-  fi
-  if [ -z "${native_qemu_executable_version}" ] || [ "${native_qemu_executable_version%%%%.*}" -lt 8 ]; then
-    if [ "${native_qemu_runtime_supported}" != true ]; then
-      printf 'note: %%s guests keep system QEMU %%s; this vm runtime does not offer host setup --native-devices\n' "${native_qemu_architecture}" "${system_qemu_version:-missing}"
-      continue
-    fi
-    printf 'no QEMU 8.0 or newer for %%s guests: system QEMU is %%s and vm QEMU %%s is %%s; managed passt networking needs 8.0. Rerun install-nico-vm-prereqs with a vm runtime whose host setup --native-devices installs vm QEMU.\n' \
-      "${native_qemu_architecture}" "${system_qemu_version:-missing}" "${native_qemu_executable}" "${native_qemu_executable_version:-missing}" >&2
-    exit 1
-  fi
-  case "${native_qemu_architecture}" in
-    aarch64) native_qemu_variable=VM_QEMU_SYSTEM_AARCH64 ;;
-    x86_64) native_qemu_variable=VM_QEMU_SYSTEM_X86_64 ;;
-  esac
-  native_qemu_environment="${native_qemu_environment}Environment=${native_qemu_variable}=${native_qemu_executable}"$'\n'
-  printf 'vm-daemon QEMU for %%s guests: %%s (system QEMU %%s is older than 8.0)\n' "${native_qemu_architecture}" "${native_qemu_executable}" "${system_qemu_version:-missing}"
-done
-if [ -n "${native_qemu_environment}" ]; then
-  mkdir -p -- "${native_qemu_directory}"
-  # A hidden temporary name that systemd ignores; the trap removes it if the
-  # write is interrupted, so it cannot block rmdir during uninstall.
-  native_qemu_temporary="$(mktemp "${native_qemu_directory}/.%s.XXXXXX")"
-  trap 'rm -f -- "${native_qemu_temporary:-}"' EXIT
-  printf '%%s\n[Service]\n%%s' "${native_qemu_marker}" "${native_qemu_environment}" > "${native_qemu_temporary}"
-  chmod 0644 "${native_qemu_temporary}"
-  mv -f -- "${native_qemu_temporary}" "${native_qemu_dropin}"
-  native_qemu_temporary=""
-  trap - EXIT
-else
-  rm -f -- "${native_qemu_dropin}"
-fi
-`, shellQuote(vmBinary), shellQuote(nativeBinDirectory), nativeQEMUDropInName, nativeQEMUDropInName)
+`, shellQuote(vmBinary), affinityScript, setupVMDaemonRemoteScript)
 }
 
 func enableUserLingeringRemoteScript(workingDirectory string) string {
@@ -998,12 +834,9 @@ launcher_path="$(dirname "${vm_binary}")/vm-daemon-kvm-launcher"
 launcher_marker="# Managed by DANTE install-nico-vm-prereqs for refreshed KVM group access."
 qemu_dropin="${affinity_directory}/60-dante-vmaas-qemu.conf"
 qemu_marker="# Managed by DANTE install-vmaas-host-qemu."
-native_qemu_dropin="${affinity_directory}/%s"
-native_qemu_marker="# Managed by DANTE install-nico-vm-prereqs for managed passt networking."
 # Validate every DANTE-managed file before changing anything, so a refusal
 # leaves the daemon and its drop-ins as they were.
 remove_qemu_dropin=false
-remove_native_qemu_dropin=false
 remove_affinity_dropin=false
 remove_launcher=false
 if [ -e "${qemu_dropin}" ] || [ -L "${qemu_dropin}" ]; then
@@ -1017,18 +850,6 @@ if [ -e "${qemu_dropin}" ] || [ -L "${qemu_dropin}" ]; then
     exit 1
   }
   remove_qemu_dropin=true
-fi
-if [ -e "${native_qemu_dropin}" ] || [ -L "${native_qemu_dropin}" ]; then
-  [ -f "${native_qemu_dropin}" ] && [ ! -L "${native_qemu_dropin}" ] || {
-    echo "refusing invalid DANTE native QEMU drop-in: ${native_qemu_dropin}" >&2
-    exit 1
-  }
-  IFS= read -r installed_native_qemu_marker < "${native_qemu_dropin}" || true
-  [ "${installed_native_qemu_marker}" = "${native_qemu_marker}" ] || {
-    echo "refusing unmanaged native QEMU drop-in: ${native_qemu_dropin}" >&2
-    exit 1
-  }
-  remove_native_qemu_dropin=true
 fi
 if [ -e "${affinity_dropin}" ] || [ -L "${affinity_dropin}" ]; then
   [ -f "${affinity_dropin}" ] && [ ! -L "${affinity_dropin}" ] || {
@@ -1066,10 +887,6 @@ if [ "${remove_qemu_dropin}" = true ]; then
   rm -f -- "${qemu_dropin}"
   managed_runtime_removed=true
 fi
-if [ "${remove_native_qemu_dropin}" = true ]; then
-  rm -f -- "${native_qemu_dropin}"
-  managed_runtime_removed=true
-fi
 if [ "${remove_affinity_dropin}" = true ]; then
   rm -f -- "${affinity_dropin}"
   managed_runtime_removed=true
@@ -1090,7 +907,7 @@ if systemctl --user is-active --quiet vm-daemon.service; then
   echo "vm user runtime daemon remains active after uninstall" >&2
   exit 1
 fi
-`, shellQuote(vmBinary), nativeQEMUDropInName)
+`, shellQuote(vmBinary))
 }
 
 const vmSourceRepository = "https://github.com/dsx-ai-factory/vmctl.git"
@@ -1249,7 +1066,7 @@ printf 'DANTE_NICO_VM_UID=%%s\n' "${runtime_uid}"
 }
 
 // vm doctor requires passt at the path of vm's pinned source release
-// (src/vm/internal/clients/passt). vm's own installer runs only without
+// (vmctl internal/clients/passt). vm's own installer runs only without
 // --skip-deps, so build the same release here; tests keep the pins in sync.
 const (
 	passtVersion      = "2026_01_20.386b5f5"
