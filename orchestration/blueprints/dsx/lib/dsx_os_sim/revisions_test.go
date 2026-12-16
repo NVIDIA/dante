@@ -660,10 +660,10 @@ func TestBMCImageTagFollowsVmctlRevisions(t *testing.T) {
 		tags[tag] = strings.Join(env, " ")
 	}
 	// The default tag of these inputs; settings that name the pins give it too. It moved from
-	// ba63eefd7c3818de42e338f1b76e8722 to 88c33960dc408d33d2a143d32de0e5c2, to f22743c9606ab5866a20e90ccacc4058 and
-	// then to this value with the pins: the image embeds the BMC shim of the pinned vmctl, so every site's BMC image
-	// is a new image after a pin move.
-	const defaultTag = "5d47eaa649bde732d5f03a8862547c2f"
+	// ba63eefd7c3818de42e338f1b76e8722 to 88c33960dc408d33d2a143d32de0e5c2, to f22743c9606ab5866a20e90ccacc4058, to
+	// 5d47eaa649bde732d5f03a8862547c2f and then to this value with the pins: the image embeds the BMC shim of the
+	// pinned vmctl, so every site's BMC image is a new image after a pin move.
+	const defaultTag = "de0ffc421860865b146caa68e2405d41"
 	for _, env := range [][]string{nil, {"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary}} {
 		if out, err := runFunctions(t, h, library, "vmctl_image_tag bmc", env...); err != nil || strings.TrimSpace(out) != defaultTag {
 			t.Errorf("%v: BMC image tag %q, want %s: %v", env, strings.TrimSpace(out), defaultTag, err)
