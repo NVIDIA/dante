@@ -58,19 +58,6 @@ def installed_os_command(name, on_failure=None):
     return command + " || echo " + shlex.quote(on_failure) + " >&2\n"
 
 
-def run_before_boot_configuration(flavor, command):
-    """Run command in the install hook just before it rebuilds the boot configuration."""
-    hooks = flavor['bfcfgParameters']
-    matched = 0
-    for index, hook in enumerate(hooks):
-        if '  chroot /mnt update-grub || return\n' in hook:
-            hooks[index] = replace_once(hook, '  chroot /mnt update-grub || return\n',
-                                        command + '  chroot /mnt update-grub || return\n')
-            matched += 1
-    if matched != 1:
-        raise ValueError('stock BFB install hook must rebuild exactly one boot configuration')
-
-
 def mctp_enabled(config):
     board = config.get('dpu_bmc') or {}
     if not any(board.get(name) for name in ('firmware', 'rshim_image', 'mctp_image')):
@@ -83,25 +70,27 @@ def mctp_enabled(config):
     return True
 
 
-def install_rshim_logger(flavor):
-    payload = base64.b64encode(Path(__file__).with_name('mctp-guest-log.py').read_bytes()).decode('ascii')
-    target = '/mnt/usr/local/libexec/rshim-bfrshlog'
-    run_before_boot_configuration(flavor, f"  printf '%s' {payload} | base64 -d > {target} || return\n"
-                                         f"  chmod 0755 {target} || return\n")
-
-
-def prepare_flavor(stock, diagnostics=False, mctp=False):
-    profile = stock / 'examples/nico-local/rshim'
-    flavor = load(profile / 'prepare-flavor.py').prepare(stock)
-    # A hard reset can leave the installed OS waiting forever in its
-    # initramfs; install-sysroot-requeue.sh adds the recovery unit. Install it
-    # in the vendor OS after extracting the BFB, and keep the published BFB and
-    # vendored example unchanged. The unit only recovers a rare hang, so a
-    # failure to install it is logged and the BFB install continues.
-    run_before_boot_configuration(flavor, installed_os_command(
-        'install-sysroot-requeue.sh', on_failure=SYSROOT_REQUEUE_FAILURE))
-    if mctp:
-        install_rshim_logger(flavor)
+def prepare_flavor(source, diagnostics=False, public_key=None, stack=None):
+    """Build the NICo flavor from DANTE's topology and DSX board configuration."""
+    example = source / 'examples/nico-local-dpf'
+    if stack is None:
+        stack = yaml.safe_load((example / 'vm.yaml').read_text())
+    flavor = yaml.safe_load((example / 'flavors/doca-on-v1.yaml').read_text())['spec']
+    board = load(source / 'platform/dpf-bfcfg/make-bfcfg-suffix.py')
+    machines = {}
+    for index in range(1, 4):
+        name = f'nico-local-dpf-dpu-{index}'
+        nics = [dict(nic) for nic in stack['vms'][name]['nics']]
+        if len(nics) != 5 or nics[-1]['network'] != f'nico-local-dpf-tmfifo-{index}':
+            raise ValueError('missing DPU RShim network for ' + name)
+        nics[-1]['network'] = name + '-tmfifo'
+        machines[name] = dict(image=board.DPU_IMAGE, nics=nics)
+    commands = installed_os_command('install-sysroot-requeue.sh', SYSROOT_REQUEUE_FAILURE)
+    if diagnostics:
+        commands += installed_os_command('install-udev-capture.sh')
+    hook = board.suffix({'vms': machines}, public_key, before_grub=commands)
+    flavor['bfcfgParameters'] = ['UPDATE_DPU_OS=yes', hook]
+    flavor['grub']['kernelParameters'].append('default_hugepagesz=2M')
     if not diagnostics:
         return flavor
     parameters = flavor['grub']['kernelParameters']
@@ -115,28 +104,21 @@ def prepare_flavor(stock, diagnostics=False, mctp=False):
                       'rd.systemd.mask=dracut-cmdline-ask.service'):
         if parameter not in parameters:
             parameters.append(parameter)
-    # Install tracing into the vendor OS initramfs after extracting the BFB.
-    run_before_boot_configuration(flavor, installed_os_command('install-udev-capture.sh'))
     return flavor
 
 
 def prepare(source, runtime, stack, config, flavor_path):
-    stock = source / 'stock'
-    profile = stock / 'examples/nico-local/rshim'
-    pin = json.loads((stock / 'examples/rshim/stock-bfb.json').read_text())
+    pin_path = source / 'dante/stock-bfb.json'
+    pin = json.loads(pin_path.read_text())
     dpu_memory = config.get('dpu_memory_mib', 12288)
     if type(dpu_memory) is not int or dpu_memory <= 0:
         raise ValueError('stock BFB dpu_memory_mib must be a positive integer')
-    flavor = prepare_flavor(stock, boot_diagnostics(config), mctp_enabled(config))
-    flavor_path.write_text(json.dumps(flavor) + '\n')
     bmc = source / 'examples/nico-local/bmc'
     rshim_inputs = bmc / 'rshim'
     rshim_inputs.mkdir(exist_ok=True)
-    for name in ('install-bmc-rshim.sh',):
-        shutil.copyfile(profile / name, rshim_inputs / name)
-    load(stock / 'examples/rshim/stage-daemon.py').stage(
-        source / 'devices/rshim/guest', rshim_inputs / 'guest')
-    shutil.copyfile(stock / 'examples/rshim/stock-bfb.json', rshim_inputs / 'stock-bfb.json')
+    shutil.copyfile(source / 'dante/install-bmc-rshim.sh', rshim_inputs / 'install-bmc-rshim.sh')
+    shutil.copytree(source / 'devices/rshim/guest', rshim_inputs / 'guest', dirs_exist_ok=True)
+    shutil.copyfile(pin_path, rshim_inputs / 'stock-bfb.json')
     recipe_path = bmc / 'Image.pkr.hcl'
     recipe = recipe_path.read_text()
     recipe = replace_once(recipe, '  sources = ["source.qemu.bmc"]', '''  sources = ["source.qemu.bmc"]
@@ -172,15 +154,16 @@ def prepare(source, runtime, stack, config, flavor_path):
     recipe_path.write_text(recipe)
     (bmc / 'run-rshim-proxy.sh').write_text('''#!/usr/bin/env bash
 set -euo pipefail
-source /etc/vm/environment
-state=/var/lib/nico-local/bmc
+state=/var/lib/dsx-dpf-install
 install -d -m 0700 "$state"
-if [[ ! -s $state/redfish.crt || ! -s $state/redfish.key ]]; then
-  openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
-    -subj /CN=nico-local-bmc -keyout "$state/redfish.key" -out "$state/redfish.crt"
-  chmod 0600 "$state/redfish.key"
-fi
-exec /usr/local/libexec/nico-local-bmc-proxy "$BMC_INSTANCE_INDEX" lo "$state/redfish.crt" "$state/redfish.key"
+digest=$(jq -er .sha256 /usr/share/nico-local/rshim/stock-bfb.json)
+server=$(cat /var/lib/nico-bmc/tls/server-name)
+jq -n --arg digest "$digest" --arg name "$server" --arg dir "$state" '
+  {stateDir:$dir, mediaListen:"127.0.0.1:18081", mediaClients:["127.0.0.1/32"],
+   stockInstall:{inGuest:true,bfb:($dir+"/stock.bfb"),bfbSha256:$digest,bfcfgSuffix:"/dev/null"},
+   bmcs:[{name:"controller",address:"127.0.0.1",listen:":443",
+          upstreamCA:"/var/lib/nico-bmc/tls/tls.crt",upstreamServerName:$name}]}' > "$state/config.json"
+exec /usr/local/libexec/nico-local-bmc-proxy "$state/config.json"
 ''')
     (bmc / 'vm-nico-rshim-proxy.service').write_text('''[Unit]
 Description=NICo stock BFB installation through RShim
@@ -198,6 +181,7 @@ WantedBy=multi-user.target
     text = replace_once(text, '  [ "$candidate" != lo ] || continue',
                         '  [ "$candidate" != lo ] || continue\n  [ "$candidate" != tmfifo_net0 ] || continue')
     text += '''
+[ "$BMC_MACHINE_ROLE" = dpu ] || exit 0
 systemctl enable --now nico-local-rshim.service
 timeout 60s sh -c 'until test -c /dev/rshim0/boot; do sleep 1; done'
 systemctl enable --now vm-nico-rshim-proxy.service
@@ -235,6 +219,11 @@ systemctl enable --now vm-nico-rshim-proxy.service
         }.items()})
 
 
+    mctp_enabled(config)
+    flavor = prepare_flavor(source, boot_diagnostics(config), stack=stack)
+    flavor_path.write_text(json.dumps(flavor) + '\n')
+
+
 def installed_dpu_public_key(runtime, state, vm):
     cli = [str(vm), '--state-dir', str(state)]
     commands = subprocess.check_output([*cli, 'stack', '--help'], text=True)
@@ -263,7 +252,7 @@ def installed_dpu_public_key(runtime, state, vm):
         subprocess.run([*cli, 'image', 'inspect', tag], check=True, stdout=subprocess.DEVNULL)
         manifest.write_text(yaml.safe_dump({
             'version': '0.1', 'name': name,
-            'images': {tag: {'build': str(source / 'stock/examples/dpf/images/target')}},
+            'images': {tag: {'build': str(source / 'examples/nico-local-dpf/dpu-target')}},
         }))
         subprocess.run([*cli, 'stack', 'up', '-f', str(manifest)], check=True)
     return subprocess.check_output([*cli, 'stack', 'identity', '--public', name], text=True)
@@ -271,24 +260,24 @@ def installed_dpu_public_key(runtime, state, vm):
 
 def authorize(runtime):
     source = runtime / 'source'
-    profile = source / 'stock/examples/nico-local/rshim'
     config = json.loads((runtime / 'config.json').read_text())
     working = Path(config['working_directory'])
     public_key = installed_dpu_public_key(runtime, working / 'state', working / 'bin/vm')
     path = runtime / 'native-doca-spec.json'
-    flavor = prepare_flavor(source / 'stock', boot_diagnostics(config), mctp_enabled(config))
-    auth = load(profile / 'authorize-flavor.py')
-    flavor = auth.authorize(flavor, public_key, (profile / 'vsock-ssh.py').read_text())
+    mctp_enabled(config)
+    flavor = prepare_flavor(source, boot_diagnostics(config), public_key)
     # Match the deployment registry rather than the standalone example's default.
     text = json.dumps(flavor).replace('192.168.50.250:32000/nico',
                                      '192.168.50.250:32000/' + config['registry'].split('/', 1)[1])
-    auth.save_flavor(path, json.loads(text))
+    with tempfile.NamedTemporaryFile(mode='w', dir=runtime, delete=False) as output:
+        output.write(text + '\n')
+    Path(output.name).replace(path)
 
 
 def publish(runtime, bfb):
     source = runtime / 'source'
-    pin = json.loads((source / 'stock/examples/rshim/stock-bfb.json').read_text())
-    publisher = load(source / 'stock/examples/nico-local/rshim/publish-stock-bfb.py')
+    pin = json.loads((source / 'dante/stock-bfb.json').read_text())
+    publisher = load(source / 'dante/bfb_media.py')
     host = runtime / 'inputs/host-image.vmi'
     with host.open('rb') as stream:
         zstd_export = stream.read(4) == bytes.fromhex('28 b5 2f fd')
@@ -296,7 +285,7 @@ def publish(runtime, bfb):
         publisher.publish(bfb, host, pin=pin)
         return
 
-    # The pinned publisher consumes gzip tar archives. Preserve the exported
+    # Normalize zstd exports for the gzip reader. Preserve the exported
     # manifest and disk bytes when adapting newer vmctl exports.
     if shutil.which('zstd') is None:
         raise ValueError('the vmctl host image export is zstd-compressed; install the zstd package on this host')

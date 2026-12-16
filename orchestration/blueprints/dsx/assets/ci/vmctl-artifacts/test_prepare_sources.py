@@ -22,7 +22,7 @@ class PreparationTests(unittest.TestCase):
         adapter = self.root / "src/dante/pkg/dsx/nico_vm/assets/adapter"
         adapter.mkdir()
         (adapter / "helper-cache.sh").write_text("# fixture helper\n")
-        (adapter / "configure-helpers.py").write_text("def configure(source): pass\n")
+
         self.original = b"module github.com/nvidia-dev/vmctl/devices/test\n"
         (self.reference / "module.txt").write_bytes(self.original)
         self.manifest = {"files": [{"path": "devices/test/go.mod", "storage": "module.txt", "sha256": hashlib.sha256(self.original).hexdigest()}]}

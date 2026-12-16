@@ -111,7 +111,7 @@ else
   if [[ ! -f $runtime/stock-targets-prepared ]]; then
     "$VM_BIN" --state-dir "$VM_STATE_DIR" stack up -f "$runtime/launch-vm.yaml" </dev/null
     "$example/start-power-controller.sh" </dev/null
-    VM_BIN="$VM_BIN" bash "$DANTE_DPF_SOURCE/stock/examples/nico-local/rshim/prepare-targets.sh" 1 2 3 </dev/null
+    VM_BIN="$VM_BIN" bash "$DANTE_DPF_SOURCE/dante/prepare-targets.sh" 1 2 3 </dev/null
     touch "$runtime/stock-targets-prepared"
   else
     echo 'Retaining the owned prepared VM stack with cloud-init drives detached'

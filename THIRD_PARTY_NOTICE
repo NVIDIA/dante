@@ -372,42 +372,22 @@ attribution is:
 >
 > Copyright 2020-2021 SmartBear Software Inc.
 
-## vmctl NICo DPF reference source
+## NICo VM dependencies
 
-DSX OS Sim includes a source snapshot of vmctl's `examples/nico-local-dpf` example
-and its required build and runtime sources under:
-
-`src/dante/pkg/dsx/nico_vm/assets/reference/`
+The DANTE NICo profile includes adaptations of Apache-2.0 sources from
+vmctl core revision `c2fc9c4b8f82b8eba4d5d2fc2d042a2c92e82a8c`.
 
 Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
 
-This source retains its upstream file-level licenses. Most files use
-Apache-2.0, covered by DSX OS Sim's root `LICENSE`; the GPL-2.0-only DMA driver
-files are listed below. The reference source archive omits the redundant
-Apache-2.0 license copy. The import manifest preserves source provenance
-for the remaining inputs.
+DSX assembly also selects runtime and recipe inputs from this revision,
+vmctl core `d2253fd61664bbf098d29d615ab8f985ba00bee5` and vmctl-library
+`a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`. The generated inventory in
+`src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` identifies each
+packaged file by path and SHA-256. The original file-level licenses apply.
+The Apache-2.0 text is in the root LICENSE. DMA driver terms are listed below.
 
-`src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json` records the packaged
-input paths and SHA-256 values of all 677 imported files. The source
-snapshot digest is
-`b487c30966efb43ab6a3caf5b81fe46ab01da054cbac9c3214a4544abdbc1363`.
-The embedded runtime reference revision is `d2253fd61664bbf098d29d615ab8f985ba00bee5`;
-stock examples are pinned at `7fb5cb880ecb17b0192922c09b9f6b337a071606`,
-with library inputs from `a41ab1fb0a509f1c8eebff1e2bbd24349c4a38d6`.
 The controller tools fetch vmctl at build time. Its MIT license is available at
 https://github.com/dsx-ai-factory/vmctl/blob/de1a24e81989f79da8a84c0a0491466dfc080e4b/LICENSE
-
-Existing upstream headers are preserved, including source files that do not
-carry an SPDX header. Go source and module files are stored with a `.txt`
-suffix and restored to their original names when the snapshot is staged.
-
-DSX OS Sim's adapter code is maintained separately under
-`src/dante/pkg/dsx/nico_vm/assets/adapter/` and is covered by DSX OS Sim's root
-Apache-2.0 license.
-
-The `mctp-guest-log.py` adapter asset originates from the vmctl-examples DPF guest
-logger and retains its MIT license and copyright notice. The complete MIT
-license is included alongside it as `mctp-guest.LICENSE`.
 
 ## vmctl mlx5 DMA driver
 

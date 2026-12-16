@@ -13,8 +13,8 @@ There is one BMC implementation and build recipe for both profiles, supporting
 x86_64 and aarch64 guests. DPF selects its listener port and firmware values
 through the stack environment.
 
-The shared source manifest is `../nico_vm/assets/reference/manifest.json`.
-It validates imported file hashes before archiving. Generated images, caches,
+DSX assembly generates `src/dante/pkg/dsx/nico_vm/assets/reference/manifest.json`
+in the build tree. DANTE verifies the listed files before archiving. Generated images, caches,
 upstream test trees and documentation, obsolete BMC recipes, and NICo service
 image recipes are excluded, apart from the retained boot-network and flavor
 regressions. DANTE builds NICo services with `build-nico-images`; the DPU-agent
@@ -68,21 +68,17 @@ within 90 seconds. NICo emits this counter only from its external FMDS update
 path; embedded FMDS does not emit it. This proves current external connection
 activity, not delivery of a particular metadata payload. Missing, malformed,
 duplicate, unchanged, or reset counters fail verification. Historical error
-samples do not invalidate a fresh successful update. The imported verifier's
-older `fmds_external_connected` gauge is absent from the supported NICo source,
-so the adapter replaces that check only in the runtime copy. The reference
-snapshot and its manifest remain unchanged.
+samples do not invalidate a fresh successful update. DANTE's verifier checks this counter directly through
+`dante/external_fmds.py`.
 
-The active reference is imported from vmctl `main` revision
-`3e02290b264c34c56db73a82aeca632aeb782750`. Its stack
-format is 0.6. Runtime
-source and checksum pins are in `assets/ci/vmctl-artifacts/fetch-release.sh` under the DSX blueprint.
+The DSX blueprint pins core and library sources in `blueprint.yaml`.
+The stack format is 0.6. The controller CLI is pinned
+separately in `assets/ci/vmctl-artifacts/fetch-release.sh` under the DSX blueprint.
 The redundant historical `assets/native_reference` copy has been removed.
 
 The adapter rewrites Go module paths only in the staged runtime source so both
-native device modules compile against DANTE's embedded SDK. The vendor driver,
-DMA kernel helper, native DOCA/OVS runtime, renderer, firmware and image
-recipes come from the same captured source. The former virtio-only HWE/RXE
+native device modules compile against DANTE's embedded SDK. DANTE supplies the deployment recipe and uses the
+device sources selected by the DSX blueprint. The former virtio-only HWE/RXE
 adaptation is removed. The DPU provisioner and compiled helper inputs are staged
 inside the base image recipe directory so their contents participate in caching.
 Rebuild affected DPU/BFB images and recreate the workspace to adopt this topology.

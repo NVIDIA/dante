@@ -34,7 +34,7 @@ if [[ $NICO_LOCAL_IMAGE_ARCH == amd64 ]]; then
   trap - EXIT
 fi
 "$lab/build-pxe-artifacts.sh"
-bfb=$(python3 "$source_root/stock/examples/rshim/stock-bfb.py" --cache "$DANTE_DPF_CACHE/stock-bfb")
+bfb=$(python3 "$source_root/dante/bfb_media.py" "$DANTE_DPF_CACHE/stock-bfb")
 python3 "$(dirname "${BASH_SOURCE[0]}")/stock_bfb.py" publish "$runtime" "$bfb"
 if [[ -n ${DANTE_DPF_PXE_FINAL_CACHE_IMAGE:-} && ${DANTE_DPF_RUNTIME_CACHE_PUBLISH:-false} == true ]]; then
   base_id=$(docker image inspect --format '{{.Id}}' "$NICO_LOCAL_PXE_STATIC_ARTIFACT_IMAGE")

@@ -30,7 +30,7 @@ readonly state="$root/state/dpu-bmc-proxy"
 readonly gateway=10.45.1.1 site_gateway=10.44.1.1
 readonly media_port=18600
 readonly vm=${DSX_SITE_OPERATOR_HOME:-$HOME}/vm
-# The stock BFB DANTE qualified (nico_vm reference stock/examples/rshim/stock-bfb.json), pinned by digest.
+# The stock BFB DANTE qualified (nico_vm/assets/adapter/stock-bfb.json), pinned by digest.
 readonly stock_bfb_name=bf-bundle-3.4.0-92_26.04_ubuntu-24.04_64k_prod.bfb
 readonly stock_bfb_sha256=691173d8fa6926f79549683ce885347fdf0eee686b3eb54bd176af7b078bf8d1
 readonly stock_bfb_url=${DSX_SITE_STOCK_BFB_URL:-https://content.mellanox.com/BlueField/BFBs/Ubuntu24.04/$stock_bfb_name}

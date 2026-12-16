@@ -37,8 +37,8 @@ values=json.loads(config.read_text())
 print(values.get('service_image_tag') or values['image_tag'])
 PY
 )
-# The imported verifier uses the old combined image tag. Scope its compatibility
-# environment to the service verification; artifact identity remains unchanged.
+# Scope the service tag override to verification. Keep the build
+# artifact identity unchanged.
 for attempt in 1 2; do
   verification_log=$(mktemp "$runtime/verify-dpf.XXXXXX")
   set +e

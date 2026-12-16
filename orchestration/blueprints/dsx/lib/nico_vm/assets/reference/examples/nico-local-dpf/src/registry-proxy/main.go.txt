@@ -47,7 +47,13 @@ func run(args []string) error {
 		WriteTimeout:      130 * time.Second,
 		IdleTimeout:       30 * time.Second,
 	}
-	if err := server.ListenAndServeTLS(args[2], args[3]); !errors.Is(err, http.ErrServerClosed) {
+	serve := func() error {
+		if args[2] == "-" && args[3] == "-" {
+			return server.ListenAndServe()
+		}
+		return server.ListenAndServeTLS(args[2], args[3])
+	}
+	if err := serve(); !errors.Is(err, http.ErrServerClosed) {
 		return fmt.Errorf("serve registry TLS endpoint: %w", err)
 	}
 	return nil

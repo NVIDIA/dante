@@ -95,10 +95,12 @@ printf '%s' "$bfb_json" | jq -e '
 expected_images='forge-dpu-agent forge-dhcp-server carbide-fmds otelcol-contrib'
 service_deadline=$(( $(date +%s) + wait_seconds ))
 for image in $expected_images; do
+  image_tag=$DANTE_DPF_IMAGE_TAG
+  if [ "$image" = forge-dpu-agent ]; then image_tag=${NICO_LOCAL_DPU_AGENT_TAG:-$image_tag}; fi
   found=false
   while [ "$(date +%s)" -lt "$service_deadline" ]; do
     if dpu_kube get pods -A -o json |
-      jq -e --arg image "/$image:nico-local" --argjson count "$NICO_LOCAL_HOST_COUNT" \
+      jq -e --arg image "/$image:$image_tag" --argjson count "$NICO_LOCAL_HOST_COUNT" \
         -f "$example_dir/dpu/ready-service-nodes.jq" \
         >/dev/null; then
       found=true
@@ -115,7 +117,7 @@ for image in $expected_images; do
   }
 done
 
-VM_BIN="$VM_BIN" bash "${DANTE_DPF_SOURCE:?}/stock/examples/nico-local/rshim/verify.sh" </dev/null
+VM_BIN="$VM_BIN" bash "${DANTE_DPF_SOURCE:?}/dante/verify-bfb.sh" </dev/null
 
 agent_pods=$(dpu_kube get pods -n "$namespace" \
   -l app.kubernetes.io/name=nico-dpu-agent -o json)
@@ -127,11 +129,10 @@ for number in $host_numbers; do
       .status.podIP | select(. != null)] |
     if length == 1 then .[0] else error("expected one Ready DPU agent per node") end
   ')
-  metrics=$("$VM_BIN" shell "nico-local-dpf-dpu-$number" -- \
-    curl --fail --silent --show-error --max-time 5 "http://$agent_ip:8888/metrics")
-  printf '%s\n' "$metrics" | awk -f "$example_dir/dpu/external-fmds.awk" || {
-    echo "DPU $number is not using external FMDS; pod readiness alone is insufficient" >&2
-    echo '  hint: inspect the agent startup log and FMDS availability before restarting the affected agent' >&2
+  python3 "${DANTE_DPF_SOURCE:?}/dante/external_fmds.py" \
+    "$VM_BIN" "nico-local-dpf-dpu-$number" "http://$agent_ip:8888/metrics" || {
+    echo "DPU $number did not show fresh external FMDS activity; pod readiness alone is insufficient" >&2
+    echo '  hint: inspect the agent update logs and FMDS availability before retrying verification' >&2
     exit 1
   }
 done

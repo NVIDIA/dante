@@ -5746,8 +5746,8 @@
       "path": "src/dsx/nico-ui/vendor/kubernetes-logo.svg"
     },
     {
-      "name": "vmctl NICo DPF source snapshot",
-      "version": "snapshot-sha256:b487c30966efb43ab6a3caf5b81fe46ab01da054cbac9c3214a4544abdbc1363",
+      "name": "NICo VM core and library inputs",
+      "version": "See DSX blueprint source_inputs and generated inventory",
       "license": "Apache-2.0",
       "path": "src/dante/pkg/dsx/nico_vm/assets/reference",
       "source_offer": true,

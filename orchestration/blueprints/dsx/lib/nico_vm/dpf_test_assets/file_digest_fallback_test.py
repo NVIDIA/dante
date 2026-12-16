@@ -55,14 +55,14 @@ class FileDigestFallbackTest(unittest.TestCase):
         self.payload.write_bytes(PAYLOAD)
 
     def test_stock_bfb_publisher_digest(self):
-        module = load(ASSETS / 'reference/stock/examples/nico-local/rshim/publish-stock-bfb.py')
+        module = load(ASSETS / 'adapter/bfb_media.py')
         self.assertEqual(module.digest(self.payload), PAYLOAD_SHA256)
         empty = self.directory / 'empty.bfb'
         empty.write_bytes(b'')
         self.assertEqual(module.digest(empty), hashlib.sha256(b'').hexdigest())
 
     def test_stock_bfb_publisher_rejects_a_mismatch_before_publishing(self):
-        module = load(ASSETS / 'reference/stock/examples/nico-local/rshim/publish-stock-bfb.py')
+        module = load(ASSETS / 'adapter/bfb_media.py')
         with self.assertRaisesRegex(ValueError, 'checksum mismatch.*' + PAYLOAD_SHA256):
             module.publish(self.payload, pin={'sha256': '0' * 64})
 
@@ -84,14 +84,14 @@ class FileDigestFallbackTest(unittest.TestCase):
         self.assertEqual(str(raised.exception), PAYLOAD_SHA256)
 
     def test_stock_rshim_verifier_checks_the_installed_bfb(self):
-        code = heredoc(ASSETS / 'reference/stock/examples/nico-local/rshim/verify.sh', 'PY')
-        journal = self.directory / 'rshim/job'
+        code = heredoc(ASSETS / 'adapter/verify-bfb.sh', 'PY')
+        journal = self.directory / 'rshim'
         journal.mkdir(parents=True)
         (journal / 'installation.json').write_text(json.dumps({'phase': 'booted'}))
         (journal / 'stock.bfb').write_bytes(PAYLOAD)
         pin = self.directory / 'stock-bfb.json'
         pin.write_text(json.dumps({'sha256': PAYLOAD_SHA256}))
-        code = code.replace("'/var/lib/nico-local/rshim'", repr(str(self.directory / 'rshim')))
+        code = code.replace('/var/lib/dsx-dpf-install/', str(journal) + '/')
         code = code.replace("'/usr/share/nico-local/rshim/stock-bfb.json'", repr(str(pin)))
         self.assertNotIn('/var/lib/nico-local', code)
         with patch('pathlib.Path.is_char_device', return_value=True), patch('builtins.print') as printed:

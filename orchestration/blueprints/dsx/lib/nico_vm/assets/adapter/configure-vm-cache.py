@@ -72,7 +72,7 @@ def configure_recipe(recipe):
 
 def configure(source, state):
     configure_project(state)
-    directories = ["library/roots/ubuntu-26.04-arm64/build", "library/network/tor/arm64/build", "examples/nico-local/bmc", "stock/examples/dpf/images/target"]
+    directories = ["library/roots/ubuntu-26.04-arm64/build", "library/network/tor/arm64/build", "examples/nico-local/bmc", "examples/nico-local-dpf/dpu-target"]
     directories += ["examples/nico-local-dpf/" + name for name in ("fabric", "host-os", "host")]
     for directory in directories:
         configure_recipe(source / directory / "Image.pkr.hcl")

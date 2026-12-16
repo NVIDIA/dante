@@ -31,7 +31,7 @@ def module(name):
 
 class ArtifactCacheTest(unittest.TestCase):
     def test_adapter_imports_leave_source_tree_free_of_bytecode(self):
-        for name in ("configure-helpers", "configure-vm-cache", "materialize-disk"):
+        for name in ("bfb_media", "configure-vm-cache", "materialize-disk"):
             module(name)
         self.assertFalse(list(ASSETS.rglob("__pycache__")))
 

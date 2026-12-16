@@ -27,12 +27,18 @@ for network in \
   done); do
   "$VM_BIN" network inspect --format json "$network" |
     jq -e --arg network "$network" \
-      '.network.name == $network and .network.namespace_pid > 0' >/dev/null
+      'if (.network | type) == "object" then
+  .network.name == $network and .network.namespace_pid > 0
+else
+  .network == $network and (.network_id | type) == "string" and
+  (.network_id | length) > 0 and .desired_state == "visible" and
+  .operation_state == "ready" and .runtime == "present"
+end' >/dev/null
 done
 
 stack_ps=$("$VM_BIN" stack -f "$stack_file" ps)
 running_count=$(printf '%s\n' "$stack_ps" | awk 'NR > 1 && $1 ~ /^nico-local-dpf-/ && $2 == "running" { count++ } END { print count + 0 }')
-expected_count=$((2 + 4 * NICO_LOCAL_HOST_COUNT))
+expected_count=$((1 + 4 * NICO_LOCAL_HOST_COUNT))
 [ "$running_count" -eq "$expected_count" ] || {
   echo "NICo local stack has $running_count running VMs, expected $expected_count" >&2
   printf '%s\n' "$stack_ps" >&2

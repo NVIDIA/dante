@@ -5,7 +5,7 @@ set -eu
 # A failed reconfiguration must not leave a stale readiness marker.
 rm -f /run/nico-fabric-ready
 # Fixed switch capacity is independent of the connected DPU inventory.
-for link in $(seq 1 16); do
+for link in $(seq 1 15); do
  for suffix in '' b; do
   offset=0
   [ "$suffix" != b ] || offset=16
@@ -21,7 +21,7 @@ systemctl restart systemd-networkd
 # Configure every switch port, including ports with no connected DPU.
 config=$(mktemp)
 trap 'rm -f -- "$config"' EXIT
-awk -v count=16 -f /usr/local/libexec/nico-local-fabric-peers.awk \
+awk -v count=15 -f /usr/local/libexec/nico-local-fabric-peers.awk \
   /etc/frr/frr.conf >"$config"
 install -o frr -g frr -m 0640 "$config" /etc/frr/frr.conf
 # FRR can start with only the valid subset of a configuration. Reject unknown

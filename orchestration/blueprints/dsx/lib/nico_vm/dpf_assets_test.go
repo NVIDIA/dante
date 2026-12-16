@@ -35,7 +35,7 @@ func TestReferenceArchive(t *testing.T) {
 	defer compressed.Close()
 	archive := tar.NewReader(compressed)
 	required := map[string]bool{"go.mod": false, "examples/nico-local-dpf/vm.yaml": false, "examples/nico-local-dpf/render-stack.py": false, "examples/nico-local-dpf/src/bmc-proxy/main.go": false, "library/nico/lab/attach-nico.sh": false, "dante-source-manifest.json": false}
-	for _, name := range []string{"devices/power_reset_controller/main.go", "devices/power_reset_controller/go.mod", "devices/mlx5/guest/dma-driver/Makefile", "stock/library/dpu/build/native-ovs.sh"} {
+	for _, name := range []string{"devices/power_reset_controller/main.go", "devices/power_reset_controller/go.mod", "devices/mlx5/guest/dma-driver/Makefile", "platform/dpu-bmc-proxy/install.go", "examples/nico-local-dpf/dpu-target/Image.pkr.hcl"} {
 		required[name] = false
 	}
 	for {
@@ -58,8 +58,8 @@ func TestReferenceArchive(t *testing.T) {
 		if strings.HasSuffix(header.Name, ".sh") && header.Mode&0o111 == 0 {
 			t.Fatalf("script not executable: %s", header.Name)
 		}
-		if header.Name == "stock/library/dpu/build/native-ovs.sh" && header.Mode&0o111 == 0 {
-			t.Fatal("extensionless packet backend helper is not executable")
+		if strings.HasPrefix(header.Name, "stock/") {
+			t.Fatalf("retired stock input in deployment archive: %s", header.Name)
 		}
 	}
 	for name, found := range required {

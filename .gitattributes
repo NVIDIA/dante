@@ -14,5 +14,3 @@ orchestration/blueprints/dsx/examples/launchlayer-spark/patches/cli-required-sec
 orchestration/blueprints/dsx/examples/nico-sim-acceptance/patches/qa-r14.patch.in whitespace=-blank-at-eol,-blank-at-eof
 orchestration/blueprints/dsx/examples/nico-sim-acceptance/patches/qa-r15-prefix-readiness.patch whitespace=-blank-at-eol,-blank-at-eof
 orchestration/blueprints/dsx/lib/nico_vm/assets/nico-local/bmc-mock/adapter/Cargo.lock.patch whitespace=-blank-at-eol,-blank-at-eof
-orchestration/blueprints/dsx/lib/nico_vm/assets/reference/library/bmc/bmc-mock/persistent-accounts.patch whitespace=-blank-at-eol,-blank-at-eof
-orchestration/blueprints/dsx/lib/nico_vm/assets/reference/devices/rshim/standalone/hostagent/x86-default-mmap-window.patch whitespace=-blank-at-eol

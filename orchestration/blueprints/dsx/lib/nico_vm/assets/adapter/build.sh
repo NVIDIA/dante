@@ -32,7 +32,7 @@ python3 "$source_root/dante/stock_dpu_bmc.py" "$runtime"
 # the proxy too so restore can verify the BMC's exact RShim build inputs.
 bash "$source_root/devices/rshim/bootmedia/loader/build.sh"
 dante_vm_build_helper "$NICO_LOCAL_IMAGE_ARCH" "$source_root/examples/nico-local/bmc/dante-rshim-bmc-proxy" \
-  "$source_root/stock/examples/nico-local/src/bmc-proxy"
+  "$source_root/platform/dpu-bmc-proxy"
 if [[ -n ${DANTE_VM_IMAGES_JSON:-} && $DANTE_VM_IMAGES_JSON != '{}' ]]; then
   python3 "$source_root/dante/restore-vm-images.py" "$source_root" "$runtime"
   python3 "$source_root/dante/stock_bfb.py" authorize "$runtime"
@@ -80,7 +80,7 @@ install -m 0755 "$source_root/library/bmc/output/shims/vm-bmc-virsh" "$bmc_build
 PKR_VAR_nico_bmc_arch="$NICO_LOCAL_HOST_ARCH" \
 PKR_VAR_nico_bmc_virsh_binary="$bmc_build/dante-vm-bmc-virsh" \
   native_image -t "nico-local/bmc-$NICO_LOCAL_HOST_ARCH" "$bmc_build"
-arm_image -t nico-local-dpf/dpu-target "$source_root/stock/examples/dpf/images/target"
+arm_image -t nico-local-dpf/dpu-target "$source_root/examples/nico-local-dpf/dpu-target"
 python3 "$source_root/dante/stock_bfb.py" authorize "$runtime"
 for name in host; do
   output=$runtime/inputs/$name-image.vmi
