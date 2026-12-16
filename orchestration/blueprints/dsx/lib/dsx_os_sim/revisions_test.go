@@ -21,8 +21,8 @@ import (
 )
 
 const (
-	pinnedVmctl    = "de1a24e81989f79da8a84c0a0491466dfc080e4b"
-	pinnedLibrary  = "cb451b51e8a5f38d7ab1dca547759d5123fe1bba"
+	pinnedVmctl    = "c358830cc9afaa9cdaed0fd4c7c54746df0e3b52"
+	pinnedLibrary  = "5b9318e58d30d0fa68f604a3ac2b12e569ac51d6"
 	pinnedInfraSim = "6860b1dfcea28878cc983a362fab330982d43138"
 	// The infrasim_builder snapshot of package-snapshots.json: the lock commit's commit time.
 	pinnedBuilderSnapshot = "20261211T050445Z"
@@ -125,18 +125,18 @@ cat "$STATE/vm-source-arguments"
 		vmctlTag, libraryTag, qemu string
 		infraSim, infraSimImage    string
 	}{
-		{"empty settings keep the pins", nil, pinnedVmctl, pinnedLibrary, "de1a24e81989", "cb451b51e8a5", pinnedQemuBuildID,
+		{"empty settings keep the pins", nil, pinnedVmctl, pinnedLibrary, "c358830cc9af", "5b9318e58d30", pinnedQemuBuildID,
 			pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"settings that name the pins keep the pins' tags",
 			[]string{"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary,
 				"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim},
-			pinnedVmctl, pinnedLibrary, "de1a24e81989", "cb451b51e8a5", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
+			pinnedVmctl, pinnedLibrary, "c358830cc9af", "5b9318e58d30", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"vmctl only", []string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl},
-			otherVmctl, pinnedLibrary, otherVmctl, "cb451b51e8a5", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
+			otherVmctl, pinnedLibrary, otherVmctl, "5b9318e58d30", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"vmctl with the prefix of another commit", []string{"DSX_SITE_VMCTL_REVISION=" + samePrefix},
-			samePrefix, pinnedLibrary, samePrefix, "cb451b51e8a5", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
+			samePrefix, pinnedLibrary, samePrefix, "5b9318e58d30", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"vmctl-library only", []string{"DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary},
-			pinnedVmctl, otherLibrary, "de1a24e81989", otherLibrary, pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
+			pinnedVmctl, otherLibrary, "c358830cc9af", otherLibrary, pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"all settings",
 			[]string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary,
 				"DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim},
@@ -906,7 +906,7 @@ func TestSourceRevisionsMustBeFullCommits(t *testing.T) {
 	h := newDestroyHarness(t, "exit 0\n")
 	for name, env := range map[string]string{
 		"branch":              "DSX_SITE_VMCTL_REVISION=main",
-		"abbreviated":         "DSX_SITE_VMCTL_LIBRARY_REVISION=cb451b51",
+		"abbreviated":         "DSX_SITE_VMCTL_LIBRARY_REVISION=5b9318e5",
 		"upper case":          "DSX_SITE_INFRASIM_COMMIT=" + strings.ToUpper(otherInfraSim),
 		"shell metacharacter": "DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim[:39] + ";",
 		"41 characters":       "DSX_SITE_VMCTL_REVISION=" + otherVmctl + "0",
