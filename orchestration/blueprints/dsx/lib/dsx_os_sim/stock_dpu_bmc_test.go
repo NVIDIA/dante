@@ -218,6 +218,8 @@ def payload(path):
     if Path(path).read_bytes() != b"fw":
         raise ValueError("expected the BF-26.04-8 .fwpkg or its verified 64 MiB flash image")
     return b"boot flash"
+def boot_flash(flash, large_writes, staging):
+    return flash
 def prepare(directory, firmware, large_writes, mac, overlay=None):
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "built").write_text(f"{firmware.read_bytes().decode()} {large_writes} {mac}\n")
@@ -243,7 +245,7 @@ func stockDPUBMCStage(t *testing.T, features []string, env ...string) (string, s
 		"  case $1 in -o|-g) [[ $2 == operator ]] || exit 1; shift 2 ;; *) args+=(\"$1\"); shift ;; esac\n"+
 		"done\nexec "+install+" \"${args[@]}\"\n")
 	h.write(filepath.Join(h.stubs, "chown"), "#!/bin/sh\n[ \"$1\" = operator:operator ]\n")
-	for _, tool := range []string{"mkfs.jffs2", "unsquashfs"} {
+	for _, tool := range []string{"mkfs.jffs2", "unsquashfs", "mksquashfs"} {
 		h.write(filepath.Join(h.stubs, tool), "#!/bin/sh\nexit 0\n")
 	}
 	// qemu-img describes every flash as the 128 MiB QCOW2 that the board takes.

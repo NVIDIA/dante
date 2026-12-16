@@ -1322,7 +1322,13 @@ to the NICo NTP service addresses; they must be reachable from the OOB network.
 With stock firmware, DPF pods connect directly to the DPU BMC Redfish endpoint by default. Set `dpu_bmc.enable_proxy: true` to route those requests through the host compatibility proxy. Deployments that omit `dpu_bmc` keep the proxy enabled for the simulated BMC. The registry proxies run in both modes. Without the proxy, activation starts no host compatibility service, and `deploy-nico-vms` neither requires nor updates one; it removes the topology setting that an earlier deployment of the same working directory with the proxy left for that service.
 
 The stock daemon uses an 8 KiB boot FIFO. Setting `large_writes: true` also
-requires squashfs-tools on the build host and a RShim device package supporting
-`usb_boot_fifo_kib`. It installs the patched daemon in the writable overlay and
-sets that device parameter to 128 KiB. The overlay also batches Redfish HTTP
-and HTTPS BFB downloads into 128 KiB writes to the RShim boot device.
+requires squashfs-tools (`unsquashfs` and `mksquashfs`) on the build host and a
+RShim device package supporting `usb_boot_fifo_kib`. It sets that device
+parameter to 128 KiB and rebuilds the root filesystem of the BMC's boot flash
+with the patched daemon and with Redfish HTTP and HTTPS BFB downloads batched
+into 128 KiB writes to the RShim boot device. Those three files are the only
+difference from the vendor's root filesystem, which the build checks; it packs
+the filesystem in 256 KiB blocks to make room for them. They are in the boot
+flash and not in the writable flash because a factory reset of the BMC erases
+the writable flash. With `large_writes: false` the boot flash is the vendor's
+image unchanged.

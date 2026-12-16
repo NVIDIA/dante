@@ -454,7 +454,7 @@ simulator run, the deploy stops before its first stage. Run
 | `host_container.image` | string | `localhost/dsx-site-host:24.04` | No | Image tag that the host builds from the embedded `Containerfile` |
 | `host_container.base_image` | string | `docker.io/library/ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391` | No | Ubuntu 24.04 base image for the container build, pinned by digest |
 | `stock_dpu_bmc.units` | list of strings | `[]` | No | DPF units (`dhs`, `dh`, `dh2`, `dh3`) whose DPU BMC runs stock BlueField-3 BMC firmware. Empty keeps every DPU BMC simulated |
-| `stock_dpu_bmc.large_writes` | boolean | `true` | No | Use the 128 KiB USB RShim boot FIFO, the patched vendor RShim daemon and 128 KiB batched BFB downloads for faster BFB installs. `false` keeps the vendor daemon unchanged |
+| `stock_dpu_bmc.large_writes` | boolean | `true` | No | Use the 128 KiB USB RShim boot FIFO, the patched vendor RShim daemon and 128 KiB batched BFB downloads for faster BFB installs. They are put into the root filesystem of the BMC's boot flash, so they outlast a factory reset of the BMC. `false` keeps the vendor firmware unchanged |
 | `stock_dpu_bmc.firmware_url` | string | `""` | With `units`, unless `firmware_file` or `firmware_host_file` is set | HTTPS URL of the BlueField-3 BMC firmware package (`bf3-bmc-fw.fwpkg`) that the simulator host downloads |
 | `stock_dpu_bmc.firmware_sha256` | string | `b6f4c7009afd049614ab8ac041ea9bdc8fa046117b2ab507b77b655dd6149bee` | No | SHA-256 of the firmware package |
 | `stock_dpu_bmc.firmware_file` | path | `""` | With `units`, unless `firmware_host_file` or `firmware_url` is set | Firmware package on the DANTE host, staged to the simulator host. Takes precedence over `firmware_url` |
@@ -504,7 +504,8 @@ The setting needs the following:
   `stock_dpu_bmc.firmware_url`. The host
   verifies `stock_dpu_bmc.firmware_sha256` before it builds anything.
 - `mkfs.jffs2`, `unsquashfs`, `qemu-img` and PyYAML on the simulator host
-  (`mtd-utils`, `squashfs-tools`, `qemu-utils`, `python3-yaml`).
+  (`mtd-utils`, `squashfs-tools`, `qemu-utils`, `python3-yaml`), and
+  `mksquashfs` (`squashfs-tools`) with `large_writes`.
 - The site NTP server. A deploy with a stock unit turns `site_ntp_server` on
   by itself, whatever the setting says. See [Site NTP server](#site-ntp-server).
 
@@ -553,6 +554,10 @@ each selected DPU during initial site deployment. Each stock BMC streams the BFB
 through RShim once using its virtual-board configuration. Deployment waits for
 the installed disk to boot and for the guest's `bfup.service` to finish. The
 default is false and leaves the DPU disk blank for provisioning.
+The service that does this and its record of having started are in the BMC's
+writable flash. A factory reset of the BMC erases both, so the BMC does not
+install again over a DPU that has since been provisioned. With `large_writes`
+the stream goes through the patched RShim daemon in the boot flash.
 
 The installed OS asks for a lease on its OOB port as soon as it is up, which
 with this setting is before NICo leases on that network. The site's bootstrap
