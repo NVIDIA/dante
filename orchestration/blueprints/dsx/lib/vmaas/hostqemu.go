@@ -32,10 +32,7 @@ const (
 	// through a systemd user drop-in on vm-daemon.service so the daemon forks
 	// the /opt/qemu build instead of the first qemu-system-aarch64 on PATH.
 	HostQEMUEnvironmentVariable = "VM_QEMU_SYSTEM_AARCH64"
-	// HostQEMUDropInName sorts after install-nico-vm-prereqs' 50- affinity
-	// and 55- native QEMU drop-ins, so its aarch64 QEMU wins over the 55-
-	// one; uninstall-nico-vm-prereqs removes it when it carries
-	// hostQEMUDropInMarker.
+	// HostQEMUDropInName identifies the explicit VMaaS override removed by uninstall-nico-vm-prereqs.
 	HostQEMUDropInName   = "60-dante-vmaas-qemu.conf"
 	hostQEMUDropInMarker = "# Managed by DANTE install-vmaas-host-qemu."
 	// HostFirmwareVersion pins the edk2 build the nested-virt hosts boot with.

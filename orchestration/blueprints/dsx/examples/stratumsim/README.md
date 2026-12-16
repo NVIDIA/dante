@@ -70,7 +70,7 @@ matching the shared image-publication workflow. Providing
 `--stratumsim-source-revision` derives the cache tag from that revision's first
 12 characters unless `--stratumsim-image` supplies an explicit tagged image.
 
-## Prepare a new Ubuntu 22.04 or 24.04 target host
+## Prepare a new target host running Ubuntu 24.04 LTS or later
 
 Run the following commands after logging in to the target as the same non-root
 user that will be passed to the generator as `--remote-user`. The account must

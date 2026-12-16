@@ -44,7 +44,7 @@ Use a dedicated NICo site with admin `192.168.49.0/24`, OOB
 host. Only one modeled DPF lab can use its fixed host bridges at a time.
 MicroK8s Multus is enabled when missing and retained after cleanup.
 
-## Prepare a new Ubuntu 22.04 or 24.04 target host
+## Prepare a new target host running Ubuntu 24.04 LTS or later
 
 Run the following commands after logging in to the target as the same non-root
 user that will be passed to the generator as `--remote-user`. The account must
