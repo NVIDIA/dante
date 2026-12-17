@@ -116,6 +116,12 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   envelope follow what the controller expects and are not verified against
   the firmware. An install that completed or failed refuses nothing.
 
+  The proxy refuses such a request when it arrives, before it fetches the
+  request's `bf.cfg`, and checks again when it records the task. A request
+  that arrived while no install was in progress and is accepted after another
+  install started and ended during its `bf.cfg` fetch is installed: it is a
+  later install.
+
   The native shape is the request NICo sends to return a DPU to its vanilla
   OS when it decommissions a managed host. The proxy resolves the server's
   name with the DNS of the BMC's own OOB gateway (the area's relay DNS,
