@@ -161,6 +161,42 @@ serial must match their host's inventory, refuse it at startup.
 `nico-local/bmc/run-bmc.sh` passes it only when `BMC_CHASSIS_SERIAL` is set,
 so a BMC without the setting reports the serial it did before.
 
+On 2026-12-17 the adapter gained `--gpu-count`, `--gpu-model`,
+`--gpu-manufacturer` and `--gpu-absent-file` (`adapter/src/gpu.rs`), which
+vmctl-library's copy does not have. A host BMC then lists simulated GPUs the
+way a server BMC lists installed ones, as Redfish processors of its system:
+the system gains a `Processors` link, the collection lists `GPU_0` onward, and
+each member is a `Processor` with `ProcessorType` `GPU`, the configured
+`Manufacturer` (`NVIDIA` by default) and `Model`, and `Status` `Enabled`/`OK`.
+Only a host-role BMC with the `hpe_proliant_dl380a_gen11` or `supermicro_x13`
+profile accepts them, the profiles that have no processor inventory of their
+own; other profiles and DPU BMCs refuse them at startup. It is an inventory
+only: the host gets no device, and the BMC serves no metrics or sensors for
+the GPUs. The absent file names processor ids, separated by whitespace, whose
+slots are empty: the BMC reads it for every processor request, keeps such a
+GPU in the collection and reports its `Status` `State` as `Absent`, until the
+id is removed from the file. A missing file names none, and ids the BMC does
+not list are ignored. Redfish cannot change the file.
+`nico-local/bmc/run-bmc.sh` passes the options only when `BMC_GPU_COUNT` is
+1 to 255, with the required `BMC_GPU_MODEL` and the optional
+`BMC_GPU_MANUFACTURER` (letters, digits, `.`, `_` and `-`, with spaces
+between them, such as `NVIDIA GB200`; vmctl writes every value of
+`/etc/vm/environment` in single quotes and the launcher passes them on
+quoted), and names
+`/var/lib/vm-bmc-mock/gpu-absent` on the BMC's machine as the absent file.
+For example, in a stack's host BMC:
+
+```yaml
+env:
+  BMC_GPU_COUNT: {value: "2"}
+  BMC_GPU_MODEL: {value: "NVIDIA GB200"}
+```
+
+and, on that BMC's machine, `echo GPU_1 >/var/lib/vm-bmc-mock/gpu-absent`
+reports the second GPU as absent and `rm /var/lib/vm-bmc-mock/gpu-absent`
+as present again. A BMC without the count answers as before: its system has
+no `Processors` link and the collection answers 404. No stack sets it.
+
 ## NICo DPF inputs
 
 DANTE maintains the NICo scenario in `reference/examples/nico-local-dpf`,

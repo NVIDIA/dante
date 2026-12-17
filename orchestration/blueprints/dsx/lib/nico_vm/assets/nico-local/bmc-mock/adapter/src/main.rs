@@ -7,8 +7,9 @@
 //! restart semantics to it and adds the VM's Redfish OEM extensions; see
 //! `redfish.rs`. It accepts the libvirt-mode options of upstream `bmc-mock`
 //! that the VM launchers pass, and also accepts the NVSwitch tray profiles as
-//! host-role BMCs.
+//! host-role BMCs. A host BMC can list simulated GPUs; see `gpu.rs`.
 
+mod gpu;
 mod media;
 mod redfish;
 mod tray;
@@ -70,6 +71,19 @@ fn parse_chassis_serial(value: &str) -> Result<String, String> {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
     {
         return Err(format!("invalid chassis serial: {value:?}"));
+    }
+    Ok(value.to_owned())
+}
+
+/// Parses a GPU's manufacturer or model for Redfish: a nonempty text of
+/// printable ASCII characters that neither starts nor ends with a space.
+fn parse_gpu_text(value: &str) -> Result<String, String> {
+    if value.is_empty()
+        || value.starts_with(' ')
+        || value.ends_with(' ')
+        || !value.chars().all(|c| c.is_ascii_graphic() || c == ' ')
+    {
+        return Err(format!("invalid GPU manufacturer or model: {value:?}"));
     }
     Ok(value.to_owned())
 }
@@ -150,6 +164,27 @@ struct Args {
     /// the tray settle time, which only assumes that the DPUs lose power.
     #[clap(long)]
     board_power: bool,
+    /// The number of simulated GPUs the host BMC lists as Redfish processors
+    /// of its system (`ProcessorType` `GPU`, ids `GPU_0` onward); see
+    /// `gpu.rs`. The default, 0, lists none and leaves the BMC's Redfish as
+    /// the profile serves it. Only a host-role BMC with the
+    /// `hpe_proliant_dl380a_gen11` or `supermicro_x13` profile accepts GPUs:
+    /// those profiles have no processor inventory of their own. It is an
+    /// inventory only and gives the host no device.
+    #[clap(long, default_value_t = 0)]
+    gpu_count: u8,
+    /// The `Model` every listed GPU reports; required with `--gpu-count`.
+    #[clap(long, value_parser = parse_gpu_text)]
+    gpu_model: Option<String>,
+    /// The `Manufacturer` every listed GPU reports; `NVIDIA` without it.
+    #[clap(long, value_parser = parse_gpu_text)]
+    gpu_manufacturer: Option<String>,
+    /// A file that names the listed GPUs to report as absent: processor ids
+    /// such as `GPU_1`, separated by whitespace. The BMC reads it for every
+    /// processor request, so a change needs no restart; a missing file names
+    /// none. Without the option every listed GPU is present.
+    #[clap(long)]
+    gpu_absent_file: Option<PathBuf>,
 }
 
 /// The longest settle time. The pinned bmc-mock libvirt backend gives the
@@ -238,7 +273,43 @@ impl Args {
                 "--chassis-serial requires the host machine role and the hpe_proliant_dl380a_gen11 or supermicro_x13 profile"
             );
         }
+        if self.gpu_count == 0 {
+            if self.gpu_model.is_some()
+                || self.gpu_manufacturer.is_some()
+                || self.gpu_absent_file.is_some()
+            {
+                eyre::bail!("the GPU options require --gpu-count");
+            }
+        } else {
+            if self.machine_role != MachineRole::Host
+                || !matches!(
+                    self.hardware_profile,
+                    HardwareType::HpeProliantDl380aGen11 | HardwareType::SupermicroX13
+                )
+            {
+                eyre::bail!(
+                    "--gpu-count requires the host machine role and the hpe_proliant_dl380a_gen11 or supermicro_x13 profile"
+                );
+            }
+            if self.gpu_model.is_none() {
+                eyre::bail!("--gpu-count requires --gpu-model");
+            }
+        }
         Ok(())
+    }
+
+    /// The GPUs the BMC lists, if any. Call after `validate`.
+    fn gpus(&self) -> Option<Arc<gpu::Gpus>> {
+        let model = self.gpu_model.clone().filter(|_| self.gpu_count > 0)?;
+        Some(Arc::new(gpu::Gpus {
+            count: self.gpu_count,
+            manufacturer: self
+                .gpu_manufacturer
+                .clone()
+                .unwrap_or_else(|| "NVIDIA".to_owned()),
+            model,
+            absent_file: self.gpu_absent_file.clone(),
+        }))
     }
 
     fn machine_info(&self) -> eyre::Result<MachineInfo> {
@@ -395,6 +466,7 @@ async fn start(
     // Set below, once the router reports the BMC's vendor.
     let legacy_graceful_restart = Arc::new(AtomicBool::new(false));
     let restart = legacy_graceful_restart.clone();
+    let gpus = args.gpus();
     let (router, state) = bmc_mock::machine_router_with_extension(
         &machine_info,
         callbacks.clone(),
@@ -405,8 +477,13 @@ async fn start(
             ..MachineRouterOptions::default()
         },
         |router, state| {
-            redfish::extend(router, state, vm, restart, args.board_power)
-                .layer(axum::middleware::from_fn(tray::note_arrival))
+            let router = redfish::extend(router, state, vm, restart, args.board_power);
+            // Without GPUs nothing is added, and the BMC answers as before.
+            let router = match gpus {
+                Some(gpus) => gpu::extend(router, state, gpus),
+                None => router,
+            };
+            router.layer(axum::middleware::from_fn(tray::note_arrival))
         },
     );
     if args.hpe_ilo5_legacy_graceful_restart {

@@ -373,6 +373,72 @@ elif args[0]=="wait": print("0")
             self.assertIn("invalid BMC_CHASSIS_SERIAL", result.stderr)
             self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
 
+    def test_guest_launcher_passes_gpus_only_when_set(self):
+        # Unset, empty or 0 keeps the BMC's Redfish without processors; a count reaches the adapter with the model
+        # and the file that names absent GPUs, which is in the state directory the container already mounts.
+        launcher, state = self.guest_launcher()
+        environment = self.root/"guest/etc/vm/environment"
+        dpu = environment.read_text()
+        environment.write_text(dpu.replace("BMC_MACHINE_ROLE=dpu", "BMC_MACHINE_ROLE=host")
+                               .replace("generic_ami", "hpe_proliant_dl380a_gen11"))
+        _, _, default = self.run_launcher(launcher)
+        self.assertFalse([arg for arg in default if "gpu" in arg.lower()])
+        for unset in ({"BMC_GPU_COUNT": ""}, {"BMC_GPU_COUNT": "0"},
+                      {"BMC_GPU_COUNT": "0", "BMC_GPU_MODEL": "", "BMC_GPU_MANUFACTURER": ""}):
+            _, _, args = self.run_launcher(launcher, **unset)
+            self.assertEqual(args, default, unset)
+        _, _, args = self.run_launcher(launcher, BMC_GPU_COUNT="2", BMC_GPU_MODEL="L40S")
+        count = args.index("--gpu-count")
+        self.assertGreater(count, args.index("nico/bmc:test"), "the GPUs are bmc-mock arguments")
+        self.assertEqual(args[count:count+6], ["--gpu-count", "2", "--gpu-model", "L40S",
+                                               "--gpu-absent-file", str(state.parent/"gpu-absent")])
+        self.assertNotIn("--gpu-manufacturer", args)
+        self.assertEqual([arg for arg in args if arg not in args[count:count+6]], default)
+        _, _, args = self.run_launcher(launcher, BMC_GPU_COUNT="255", BMC_GPU_MODEL="GPU-1",
+                                       BMC_GPU_MANUFACTURER="Example.Corp")
+        self.assertEqual(args[args.index("--gpu-count")+1], "255")
+        self.assertEqual(args[args.index("--gpu-manufacturer")+1], "Example.Corp")
+        # A value with a space arrives whole, from the process environment and from the environment file, which
+        # the VM tooling writes with every value in single quotes.
+        _, _, args = self.run_launcher(launcher, BMC_GPU_COUNT="4", BMC_GPU_MODEL="NVIDIA GB200",
+                                       BMC_GPU_MANUFACTURER="Example Corp.")
+        self.assertEqual(args[args.index("--gpu-model")+1], "NVIDIA GB200")
+        self.assertEqual(args[args.index("--gpu-manufacturer")+1], "Example Corp.")
+        host = environment.read_text()
+        environment.write_text(host+"\nBMC_GPU_COUNT='4'\nBMC_GPU_MODEL='NVIDIA GB200'\n")
+        _, _, args = self.run_launcher(launcher)
+        count = args.index("--gpu-count")
+        self.assertEqual(args[count:count+4], ["--gpu-count", "4", "--gpu-model", "NVIDIA GB200"])
+        self.assertEqual([arg for arg in args if arg not in args[count:count+6]], default)
+        environment.write_text(host)
+        # A setting the adapter would refuse, or an unsafe value, fails before anything starts.
+        for invalid, message in (
+                ({"BMC_GPU_COUNT": "2"}, "BMC_GPU_COUNT requires BMC_GPU_MODEL"),
+                ({"BMC_GPU_MODEL": "L40S"}, "require BMC_GPU_COUNT"),
+                ({"BMC_GPU_COUNT": "0", "BMC_GPU_MANUFACTURER": "NVIDIA"}, "require BMC_GPU_COUNT"),
+                ({"BMC_GPU_COUNT": "256", "BMC_GPU_MODEL": "L40S"}, "invalid BMC_GPU_COUNT"),
+                ({"BMC_GPU_COUNT": "1000", "BMC_GPU_MODEL": "L40S"}, "invalid BMC_GPU_COUNT"),
+                ({"BMC_GPU_COUNT": "2; true", "BMC_GPU_MODEL": "L40S"}, "invalid BMC_GPU_COUNT"),
+                ({"BMC_GPU_COUNT": "2", "BMC_GPU_MODEL": "L40S; true"}, "invalid BMC_GPU_MODEL"),
+                ({"BMC_GPU_COUNT": "2", "BMC_GPU_MODEL": "-x"}, "invalid BMC_GPU_MODEL"),
+                *[({"BMC_GPU_COUNT": "2", "BMC_GPU_MODEL": model}, "invalid BMC_GPU_MODEL")
+                  for model in ("L40S\ntrue", "L40S'", 'L40S"', "$HOME", "`true`", "L40S\\", " L40S", "L40S ",
+                                "L40S\tX", "L40(S)", "L40S&")],
+                ({"BMC_GPU_COUNT": "2", "BMC_GPU_MODEL": "L40S", "BMC_GPU_MANUFACTURER": "a;b"},
+                 "invalid BMC_GPU_MODEL or BMC_GPU_MANUFACTURER")):
+            result = subprocess.run(["sh", str(launcher)], env=self.env|invalid,
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 2, invalid)
+            self.assertIn(message, result.stderr)
+            self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
+        # A DPU BMC lists no GPUs.
+        environment.write_text(dpu)
+        result = subprocess.run(["sh", str(launcher)], env=self.env|{"BMC_GPU_COUNT": "2", "BMC_GPU_MODEL": "L40S"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("BMC_GPU_COUNT requires BMC_MACHINE_ROLE=host", result.stderr)
+        self.assertFalse(self.log.exists())
+
     def test_guest_launcher_gives_a_host_bmc_its_board_power_controller(self):
         # A host BMC whose machine has the board power controller (PCI 1234:11f2) gets the device's register in its
         # container and serves power cycles with it. Without the device nothing changes.
