@@ -133,6 +133,26 @@ fi
 # in the BMC's state directory, which only root on the BMC's machine can
 # write; Redfish has no way to change it.
 gpu_absent_file=/var/lib/vm-bmc-mock/gpu-absent
+# How long one virtual media insert may take, in seconds: the vm daemon's virtual media import budget and some margin.
+# Unset or empty keeps bmc-mock's 30 seconds.
+media_timeout=${BMC_VIRTUAL_MEDIA_TIMEOUT_SECONDS:-}
+case "$media_timeout" in
+  ''|[1-9]|[1-9][0-9]|[1-9][0-9][0-9]|[1-9][0-9][0-9][0-9]) ;;
+  *) echo "invalid BMC_VIRTUAL_MEDIA_TIMEOUT_SECONDS" >&2; exit 2 ;;
+esac
+# true: answer InsertMedia and EjectMedia once the change is queued, as a BMC that attaches a remote image at once.
+media_queued=${BMC_VIRTUAL_MEDIA_RETURNS_WHEN_QUEUED:-false}
+case "$media_queued" in
+  true|false) ;;
+  *) echo "invalid BMC_VIRTUAL_MEDIA_RETURNS_WHEN_QUEUED" >&2; exit 2 ;;
+esac
+# true: fetch inserted HTTP(S) media from their URLs again whenever a power command starts the host, as a BMC that
+# streams remote media while its host boots.
+media_reinsert=${BMC_VIRTUAL_MEDIA_REINSERT_ON_START:-false}
+case "$media_reinsert" in
+  true|false) ;;
+  *) echo "invalid BMC_VIRTUAL_MEDIA_REINSERT_ON_START" >&2; exit 2 ;;
+esac
 
 container_name=nico-bmc
 ready_file=/run/vm-nico-bmc-ready
@@ -245,6 +265,15 @@ if [ "$gpu_count" -gt 0 ]; then
   if [ -n "$gpu_manufacturer" ]; then
     set -- "$@" --gpu-manufacturer "$gpu_manufacturer"
   fi
+fi
+if [ -n "$media_timeout" ]; then
+  set -- "$@" --virtual-media-timeout-seconds "$media_timeout"
+fi
+if [ "$media_queued" = true ]; then
+  set -- "$@" --virtual-media-returns-when-queued
+fi
+if [ "$media_reinsert" = true ]; then
+  set -- "$@" --reinsert-virtual-media-on-start
 fi
 if [ "$hpe_legacy_restart" = true ]; then
   set -- "$@" --hpe-ilo5-legacy-graceful-restart

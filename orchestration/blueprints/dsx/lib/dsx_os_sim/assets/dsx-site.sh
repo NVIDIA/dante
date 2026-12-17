@@ -794,6 +794,16 @@ stage_source() {
   chown -R "$OPERATOR:$OPERATOR" "$ROOT/source"
 }
 
+# The pinned vmctl rejects unknown settings. Only request the larger installer limit and longer import timeout
+# when the selected vmctl source implements both (vmctl #377).
+vm_project_config() {
+  local config="$SOURCE/internal/projectconfig/config.go"
+  printf 'ssh:\n  strict-host-key-checking: true\ntimeouts:\n  database-lock: 120s\n'
+  if grep -q 'yaml:"max-upload-mib' "$config" 2>/dev/null && grep -q 'case "virtual-media-import":' "$config"; then
+    printf '  virtual-media-import: 15m\nvirtual-media:\n  max-upload-mib: 8192\n'
+  fi
+}
+
 stage_tools_and_runtime() {
   local temporary
   if [[ ! -x "$OPERATOR_HOME/.local/go/bin/go" ]]; then
@@ -817,8 +827,7 @@ stage_tools_and_runtime() {
   # The DPU BMC guests can keep the vm daemon's state lock busy for longer than the 5 s default wait of a vm command,
   # which then fails with "state database is busy". The daemon reads the wait when it starts, so it is written here,
   # before vm setup starts the daemon and this stage restarts it.
-  printf 'ssh:\n  strict-host-key-checking: true\ntimeouts:\n  database-lock: 120s\n' |
-    install -m 0644 -o "$OPERATOR" -g "$OPERATOR" /dev/stdin "$STATE/.vm.cfg"
+  vm_project_config | install -m 0644 -o "$OPERATOR" -g "$OPERATOR" /dev/stdin "$STATE/.vm.cfg"
   ln -sfn "$SOURCE" "$OPERATOR_HOME/src/dante-vm"
   ln -sfn "$DANTE_HARDWARE" "$OPERATOR_HOME/src/dante-nico-vm"
   for helper in configure-dsx-guest-network.sh configure-dsx-site-network.sh \

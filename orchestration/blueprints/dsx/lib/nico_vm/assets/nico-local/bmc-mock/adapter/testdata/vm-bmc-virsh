@@ -5,7 +5,8 @@
 # Checked-in stand-in for the vm-bmc-virsh shim in adapter tests. Called as
 # `virsh --connect test://<control-directory> <command> ...`. The control
 # directory holds the domain state (`power`), the pending selection
-# (`selection`) and a `log` of commands; `<command>-fails` makes that command fail.
+# (`selection`) and a `log` of commands; `<command>-fails` makes that command fail,
+# and `hold-media` holds a media change until it is removed.
 directory=${2#test://}
 shift 2
 printf '%s\n' "$1" >> "$directory/log"
@@ -44,6 +45,7 @@ case "$1" in
       *) reject "$command" "$@" ;;
     esac
     cat "$file" >/dev/null
+    while [ -e "$directory/hold-media" ]; do sleep 0.02; done
     ;;
   domblklist)
     [ "$#" -eq 3 ] && [ "$2" = --details ] && [ "$3" = power-target ] || reject "$@"

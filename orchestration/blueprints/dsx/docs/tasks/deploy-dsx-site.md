@@ -401,7 +401,7 @@ With the image, csc-host gets:
 - The static management address `10.44.0.13/24` with the default route
   through `10.44.0.1`, instead of DHCP, and one netplan stanza for `admin0`.
 - The node name `dsx-sim-csc`.
-- Its LVM root grown to 256 GiB.
+- Its LVM root grown to 256 GiB (see [csc-host's disks](#csc-hosts-disks)).
 - Its data volume (`csc-host-data`), formatted once and mounted for
   `/var/lib/containerd`, `/var/lib/kubelet` and `/var/lib/etcd`.
 - A kubelet drop-in that sets `--max-pods=220`.
@@ -416,6 +416,88 @@ A deploy with another `csc_host_os` than the previous deploy on the host runs
 the `dante_topology_images` and `topology` stages again. If guests of the
 simulator run, the deploy stops before its first stage. Run
 `destroy-dsx-site` first.
+
+### csc-host's disks
+
+csc-host's root disk and its data volume (`csc-host-data`) are NVMe, like a
+production CSC's; vmctl's config drive stays virtio. `csc-host-data` is
+512 GiB (it was 200 GiB), so that it stays larger than the root: the CSC OS
+installer images the smallest disk. `grow-dsx-csc-root.sh` refuses a
+`DSX_CSC_ROOT_GIB` that is not smaller than the data disk.
+
+QEMU's NVMe controller cannot grow a disk while the guest runs. So on every
+fresh deploy, with either `csc_host_os`, the `topology` stage stops csc-host,
+grows its root image offline (`qemu-img resize`) to 256 GiB, starts it again
+and then grows the file system. This adds one csc-host restart to the
+bring-up: the time csc-host takes to shut down, then up to 5 minutes of
+waiting for it to answer `vm shell` again (usually a minute or two). A later
+deploy that finds the root grown does not restart csc-host. If the resize or
+the start fails, the script starts csc-host again, and the next deploy starts
+a csc-host that it finds stopped.
+
+A site built before this change must be removed with `destroy-dsx-site`
+before the next deploy: vmctl does not change the size of an existing stack
+volume (its `stack up` fails with `stack volume size changed`), and the root
+and data disks move to another controller.
+
+### Reimaging csc-host through its BMC
+
+A bring-up can reinstall csc-host through its BMC, as on a production CSC.
+The DSX bring-up spec turns this on with dsx-ansible-collections'
+`cscHostAutoImage` setting; it is off unless the spec sets it. The reimage
+mounts two images as virtual media on csc-host's BMC, both release artifacts
+of the CSC OS (dsx-csc-os):
+
+- The OS installer ISO, built from the NVKE node image's qcow2, about
+  4.4 GiB.
+- The Config ISO (NoCloud, labelled `CIDATA`), built for each site, a few
+  MiB. It carries the site's addresses and the public half of an SSH key for
+  the `vm` account.
+
+For reimaging, select a vmctl revision with large virtual media support
+(NVIDIA/vmctl#377) and in-band IPMI (NVIDIA/vmctl#391), and its compatible
+vmctl-library revision. The default pin predates these changes. Older
+versions keep their original configuration for ordinary deployments; they
+cannot import the full installer. On supported versions DANTE sets an
+8 GiB upload limit and a 15-minute import timeout.
+
+The final IPMI check also requires the csc-host stack to attach an IPMI
+device and the installed OS to provide `ipmitool`. This stack does not
+attach the device yet; a vmctl override alone is not sufficient.
+
+Nothing in DANTE runs the reimage or calls the script below by itself. The
+bring-up's reimage step runs `site/reimage-dsx-csc-host.sh` from the staged
+assets, on the site host, around the BMC reset:
+
+- `prepare`, before the reset: detaches vmctl's config drive from csc-host,
+  which restarts once on its OS. The drive is a second file system labelled
+  `CIDATA`, and the installed OS could take it for the Config ISO. A retry
+  after an interrupted run starts a csc-host that it finds stopped.
+- `adopt KEY`, after the reimage. `KEY` is the private half of the `vm` key
+  that the bring-up put in the Config ISO: the reinstalled OS authorizes only
+  that key. With it, `adopt` authorizes vmctl's guest key for `vm`, serves
+  SSH on the vsock for `vm shell`, and trusts the new host key in vm's
+  managed known_hosts. Then it grows the LVM root, mounts the data volume and
+  sets the pod limit, as the deploy does for the NVKE node image.
+
+After verifying the installed OS, the caller should eject the installer
+through the BMC. Otherwise the BMC fetches it again on later power-ons.
+The helper does not own the BMC session or its media.
+
+`adopt` is an exception to the site's strict host key checking. The
+reinstalled OS has new host keys that nothing knows yet, so its first SSH
+connection uses `StrictHostKeyChecking=accept-new` with an empty, temporary
+known_hosts file. Over the same session it reads the OS's host key file and
+trusts the key only if it matches the key that the SSH server presented. That
+is acceptable only because the site-admin network is the simulator's own,
+between the site host and csc-host.
+
+On a reimaged csc-host, the `health` stage checks what `adopt` set up:
+`vm shell`, the management address, the root size, the data volume and the
+pod limit. The checks of the NVKE image itself (its name, the node name, the
+default route, netplan, TPM and the NVKE agent) are the bring-up's. The DHCP
+hand-off leaves a reimaged csc-host alone: it keeps the Config ISO's static
+addresses.
 
 ## Parameters
 

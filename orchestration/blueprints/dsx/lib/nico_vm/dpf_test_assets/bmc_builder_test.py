@@ -307,6 +307,56 @@ elif args[0]=="wait": print("0")
         self.assertIn("invalid BMC_HPE_ILO5_LEGACY_GRACEFUL_RESTART", result.stderr)
         self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
 
+    def test_guest_launcher_passes_virtual_media_timeout_only_when_set(self):
+        # Unset or empty keeps bmc-mock's 30-second media deadline; a set value reaches bmc-mock as its option.
+        launcher, _ = self.guest_launcher()
+        flag = "--virtual-media-timeout-seconds"
+        _, _, default = self.run_launcher(launcher)
+        self.assertNotIn(flag, default)
+        _, _, empty = self.run_launcher(launcher, BMC_VIRTUAL_MEDIA_TIMEOUT_SECONDS="")
+        self.assertEqual(empty, default)
+        _, _, args = self.run_launcher(launcher, BMC_VIRTUAL_MEDIA_TIMEOUT_SECONDS="960")
+        timeout = args.index(flag)
+        self.assertEqual(args[timeout+1], "960")
+        self.assertGreater(timeout, args.index("nico/bmc:test"), "the timeout is a bmc-mock argument")
+        for invalid in ("0", "015", "10000", "15m", "-1", "1 2"):
+            result = subprocess.run(["sh", str(launcher)], env=self.env|{"BMC_VIRTUAL_MEDIA_TIMEOUT_SECONDS": invalid},
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 2, invalid)
+            self.assertIn("invalid BMC_VIRTUAL_MEDIA_TIMEOUT_SECONDS", result.stderr)
+            self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
+
+    def test_guest_launcher_answers_virtual_media_when_queued_only_when_set(self):
+        launcher, _ = self.guest_launcher()
+        flag = "--virtual-media-returns-when-queued"
+        _, _, args = self.run_launcher(launcher)
+        self.assertNotIn(flag, args)
+        _, _, args = self.run_launcher(launcher, BMC_VIRTUAL_MEDIA_RETURNS_WHEN_QUEUED="false")
+        self.assertNotIn(flag, args)
+        _, _, args = self.run_launcher(launcher, BMC_VIRTUAL_MEDIA_RETURNS_WHEN_QUEUED="true")
+        self.assertIn(flag, args)
+        self.assertGreater(args.index(flag), args.index("nico/bmc:test"), "the option is a bmc-mock argument")
+        result = subprocess.run(["sh", str(launcher)], env=self.env|{"BMC_VIRTUAL_MEDIA_RETURNS_WHEN_QUEUED": "yes"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid BMC_VIRTUAL_MEDIA_RETURNS_WHEN_QUEUED", result.stderr)
+        self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
+
+    def test_guest_launcher_reinserts_virtual_media_on_start_only_when_set(self):
+        launcher, _ = self.guest_launcher()
+        flag = "--reinsert-virtual-media-on-start"
+        _, _, args = self.run_launcher(launcher)
+        self.assertNotIn(flag, args)
+        _, _, args = self.run_launcher(launcher, BMC_VIRTUAL_MEDIA_REINSERT_ON_START="false")
+        self.assertNotIn(flag, args)
+        _, _, args = self.run_launcher(launcher, BMC_VIRTUAL_MEDIA_REINSERT_ON_START="true")
+        self.assertIn(flag, args)
+        result = subprocess.run(["sh", str(launcher)], env=self.env|{"BMC_VIRTUAL_MEDIA_REINSERT_ON_START": "yes"},
+                                capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("invalid BMC_VIRTUAL_MEDIA_REINSERT_ON_START", result.stderr)
+        self.assertFalse(self.log.exists(), "an invalid setting starts nothing")
+
     def test_guest_launcher_passes_graceful_restart_escalation_only_when_set(self):
         # The shim's opt-in GracefulRestart escalation reaches the BMC container
         # only when configured; unset or empty leaves the arguments unchanged.
