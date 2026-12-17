@@ -29,21 +29,22 @@ readonly INFRA_CONTROLLER_ARCHIVE_URL=${DSX_SITE_INFRA_CONTROLLER_ARCHIVE_URL:-h
 # The VM layer: vmctl main with vmctl-library's device models (build-vm-source.sh).
 readonly VMCTL_REPOSITORY=${DSX_SITE_VMCTL_REPOSITORY:-https://github.com/NVIDIA/vmctl.git}
 readonly VMCTL_LIBRARY_REPOSITORY=${DSX_SITE_VMCTL_LIBRARY_REPOSITORY:-https://github.com/NVIDIA/vmctl-library.git}
-# vmctl main (#393) and vmctl-library main (#105), which DANTE tracks: the device models on the NVIDIA module path,
+# vmctl release v0.1.0 and vmctl-library main (#105), which DANTE tracks: the device models on the NVIDIA module path,
 # including the BlueField-3 RShim device with its reset-pending fix (#55) and uncompressed EFI kernels in BFBs (#75).
 # vmctl at this commit queues a native I2C device's replies (#388), which the overlapping IPMB requests of a stock
 # BlueField-3 BMC need, starts a guest again when its runtime is gone while its target is running (#390), and lets a
-# device's power request join or wait for a management power operation on the same machine (#389). It differs from
-# release v0.1.0-alpha.2 in the image templates under library/ and one builder test, which the site does not use.
-# The vmctl-library commit is the one its device release tags devices/<name>/v0.1.0 point at, and each of those tags
-# names the vmctl pin as its core. The vmctl commit has no release tag. The pins are full commits in any case: the
-# revision settings and the catalog tags take commits, not tag names, and a tag can be made to point at another commit.
-# The vmctl pin is the commit that vmctl-library builds its devices against at the vmctl-library pin (its deps/vmctl
-# submodule), so the two commits move together. The reference digest below is the one of a build from the pins:
-# build-vm-source.sh names where each commit comes from in the archive, so a build of the same two commits from the
-# revision settings has another digest.
+# device's power request join or wait for a management power operation on the same machine (#389). The release also
+# has an optional in-band IPMI interface for a machine (#391), which the site does not set and which gives the native
+# QEMU a new build ID, and udev rules in vm host setup that keep access to /dev/kvm (#394).
+# The vmctl-library commit is the one its device release tags devices/<name>/v0.1.0 point at. Each of those tags
+# names vmctl c358830c (#393) as its core, which is three commits before the release (#394, #391 and the release
+# notes, #395). None of the three changes the device SDK or the native device frontend, and the site builds the
+# devices against the vmctl pin. The pins are full commits: the revision settings and the catalog tags take commits,
+# not tag names, and a tag can be made to point at another commit.
+# The reference digest below is the one of a build from the pins: build-vm-source.sh names where each commit comes
+# from in the archive, so a build of the same two commits from the revision settings has another digest.
 # The vmctl_revision and vmctl_library_revision settings replace these pins.
-readonly VMCTL_PIN=c358830cc9afaa9cdaed0fd4c7c54746df0e3b52
+readonly VMCTL_PIN=6cd8f106de1c65d39f05c1862e44fd1a0f469d61
 readonly VMCTL_LIBRARY_PIN=43e37c16142d4dc7a97b675511533e252aaf20c2
 readonly VMCTL_REVISION=${DSX_SITE_VMCTL_REVISION:-$VMCTL_PIN}
 readonly VMCTL_LIBRARY_REVISION=${DSX_SITE_VMCTL_LIBRARY_REVISION:-$VMCTL_LIBRARY_PIN}
@@ -52,7 +53,7 @@ VMCTL_TAG=$VMCTL_REVISION VMCTL_LIBRARY_TAG=$VMCTL_LIBRARY_REVISION
 [[ $VMCTL_TAG != "$VMCTL_PIN" ]] || VMCTL_TAG=${VMCTL_PIN:0:12}
 [[ $VMCTL_LIBRARY_TAG != "$VMCTL_LIBRARY_PIN" ]] || VMCTL_LIBRARY_TAG=${VMCTL_LIBRARY_PIN:0:12}
 readonly VMCTL_TAG VMCTL_LIBRARY_TAG
-readonly VM_SOURCE_SHA256=eb540022e7e22451154f8d48cb2203af89c3e026ed12fb09b866c9ace600641d
+readonly VM_SOURCE_SHA256=43ec448afb2b362db05a71bd64ca9d721275b14f7d195784c77fcf6b453b8c11
 # stock_dpu_bmc: the DPF units whose DPU BMC runs stock BlueField-3 BMC firmware. Empty, the default, keeps every
 # DPU BMC simulated and none of the settings below is read.
 readonly STOCK_DPU_BMC_UNITS=${DSX_SITE_STOCK_DPU_BMC_UNITS:-}
