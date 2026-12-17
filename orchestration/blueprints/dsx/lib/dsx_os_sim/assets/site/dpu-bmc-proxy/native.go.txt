@@ -294,7 +294,10 @@ func (b *bmc) nativeUpdate(sel selection, header http.Header) (int, any) {
 	if b.stock == nil {
 		return http.StatusBadRequest, redfishError("Base.1.13.0.GeneralError", "no stock BFB install is configured")
 	}
-	id := b.state.addTask("dsx-native-install", installTask{State: "Running", Message: "installing " + sel.bfb, Native: true})
+	id, busy := b.acceptInstall(sel)
+	if busy != nil {
+		return http.StatusBadRequest, busy
+	}
 	go func() {
 		b.installMu.Lock()
 		defer b.installMu.Unlock()

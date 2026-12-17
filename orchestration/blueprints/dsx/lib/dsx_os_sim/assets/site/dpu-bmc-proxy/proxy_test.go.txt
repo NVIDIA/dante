@@ -616,3 +616,278 @@ func TestGuestInstallPreservesVerifiedMediaOnMismatch(t *testing.T) {
 		t.Fatalf("unexpected pending media: %v, %v", files, err)
 	}
 }
+
+// gatedInstallBMC is a BMC whose stand-in vm CLI counts its runs, fails while a ".fail" file exists and otherwise
+// holds each install until release is called, with a stand-in for DPF's BFB registry serving the pinned BFB and the
+// bf.cfg files "bfcfg/a" and "bfcfg/b", and "bfcfg/held", whose answer the registry holds until the file
+// "<vm>.config-release" exists (heldUpdate). It returns the BMC, the number of installs run so far and release.
+func gatedInstallBMC(t *testing.T) (*bmc, string, func() int, func()) {
+	t.Helper()
+	image := bfbImage("pinned")
+	b, vm := nativeBMC(t, image)
+	script := "#!/bin/sh\ncat >/dev/null\necho run >>\"$0.runs\"\n[ ! -e \"$0.fail\" ] || exit 1\n" +
+		"while [ ! -e \"$0.release\" ]; do sleep 0.05; done\n"
+	if err := os.WriteFile(vm, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	registry := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bfb/bf-bundle.bfb":
+			_, _ = w.Write(image)
+		case "/bfb/bfcfg/held":
+			// The registry is slow with this bf.cfg: the request is on record, and the answer waits for its release.
+			_ = os.WriteFile(vm+".config-requested", nil, 0o600)
+			for !fileExists(vm + ".config-release") {
+				time.Sleep(10 * time.Millisecond)
+			}
+			fallthrough
+		case "/bfb/bfcfg/a", "/bfb/bfcfg/b":
+			_, _ = w.Write([]byte("UPDATE_DPU_OS=yes\n# " + r.URL.Path + "\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(registry.Close)
+	// A held bf.cfg is let go before the registry closes, which waits for its requests.
+	t.Cleanup(func() { _ = os.WriteFile(vm+".config-release", nil, 0o600) })
+	b.state.data.Truststore["1"] = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: registry.Certificate().Raw}))
+	runs := func() int {
+		log, _ := os.ReadFile(vm + ".runs")
+		return strings.Count(string(log), "run\n")
+	}
+	release := func() {
+		if err := os.WriteFile(vm+".release", nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An install still held when the test ends is let go, so that its goroutine does not outlive the test's files.
+	t.Cleanup(release)
+	return b, strings.TrimPrefix(registry.URL, "https://"), runs, release
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// heldUpdate sends, from another goroutine, a DPU_OS install whose bf.cfg the registry holds, and returns the channel
+// of its reply's status and the function that lets the registry answer. It returns once the reply is there or the
+// registry has the bf.cfg request, whichever is first.
+func heldUpdate(t *testing.T, b *bmc, registry string) (<-chan int, func()) {
+	t.Helper()
+	reply := make(chan int, 1)
+	go func() {
+		status, _ := b.simpleUpdate(selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/held"}, http.Header{})
+		reply <- status
+	}()
+	for deadline := time.Now().Add(30 * time.Second); len(reply) == 0 && !fileExists(b.stock.VM+".config-requested"); {
+		if time.Now().After(deadline) {
+			t.Fatal("the held install request neither was answered nor reached the registry")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return reply, func() {
+		if err := os.WriteFile(b.stock.VM+".config-release", nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// acceptedUpdate sends a DPU_OS install and returns its task's ID and the reply, which must be 202 with the task's
+// monitor in Location.
+func acceptedUpdate(t *testing.T, b *bmc, sel selection) (string, string) {
+	t.Helper()
+	header := http.Header{}
+	status, value := b.simpleUpdate(sel, header)
+	location := header.Get("Location")
+	if status != http.StatusAccepted || !taskPath.MatchString(location) {
+		t.Fatalf("SimpleUpdate: %d %v at %q", status, value, location)
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return taskPath.FindStringSubmatch(location)[1], string(raw)
+}
+
+// taskReaches waits until a task has left "Running" and fails unless it ended in the state wanted.
+func taskReaches(t *testing.T, b *bmc, id, want string) installTask {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		b.state.mu.Lock()
+		task := b.state.data.Tasks[id]
+		b.state.mu.Unlock()
+		if task.State == want {
+			return task
+		}
+		if task.State != "Running" || time.Now().After(deadline) {
+			t.Fatalf("task %s: %+v, want %s", id, task, want)
+		}
+	}
+}
+
+// refusedUpdate sends a DPU_OS install that must be refused as a BMC with an update in progress refuses it, while
+// the task named is running: 400, a Redfish error with exactly the firmware's message, and neither a task nor its
+// monitor.
+func refusedUpdate(t *testing.T, b *bmc, sel selection, running string) {
+	t.Helper()
+	header := http.Header{}
+	status, value := b.simpleUpdate(sel, header)
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Error struct {
+			Code     string                                `json:"code"`
+			Message  string                                `json:"message"`
+			Extended []struct{ MessageId, Message string } `json:"@Message.ExtendedInfo"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		t.Fatal(err)
+	}
+	// The stock BlueField-3 BMC firmware's text, which has the phrase DPF's controller looks for.
+	const want = "Another update is in progress. Retry the update operation once it is complete."
+	if status != http.StatusBadRequest || len(header) != 0 || reply.Error.Code != "Base.1.13.0.GeneralError" ||
+		reply.Error.Message != want || len(reply.Error.Extended) != 1 || reply.Error.Extended[0].Message != want ||
+		reply.Error.Extended[0].MessageId != reply.Error.Code {
+		t.Fatalf("SimpleUpdate during task %s: %d %s with header %v, want 400 and %q", running, status, raw, header, want)
+	}
+}
+
+// taskCount is the number of tasks the BMC has recorded.
+func taskCount(b *bmc) int {
+	b.state.mu.Lock()
+	defer b.state.mu.Unlock()
+	return len(b.state.data.Tasks)
+}
+
+// A client that submits an install again while it is queued or running is refused as a BMC with an update in progress
+// refuses it, gets no task, and the DPU is installed once. Once that install is done, the same request is a new
+// install.
+func TestInstallRequestDuringAnInstallIsRefused(t *testing.T) {
+	b, registry, runs, release := gatedInstallBMC(t)
+	sel := selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"}
+	first, _ := acceptedUpdate(t, b, sel)
+	for range 3 {
+		refusedUpdate(t, b, sel, first)
+	}
+	if count := taskCount(b); count != 1 {
+		t.Fatalf("%d tasks after refused requests, want 1", count)
+	}
+	release()
+	if task := taskReaches(t, b, first, "Completed"); task.Percent != 100 {
+		t.Fatalf("completed task %+v", task)
+	}
+	if count := runs(); count != 1 {
+		t.Fatalf("the DPU was installed %d times for one install submitted four times", count)
+	}
+	// The finished install refuses nothing.
+	second, _ := acceptedUpdate(t, b, sel)
+	if second == first {
+		t.Fatal("a request after the install completed got the completed task")
+	}
+	taskReaches(t, b, second, "Completed")
+	if count := runs(); count != 2 {
+		t.Fatalf("%d installs after a second install was requested, want 2", count)
+	}
+}
+
+// A failed install refuses nothing: the same request gets a new task and the DPU is installed.
+func TestInstallRequestAfterAFailureStartsANewInstall(t *testing.T) {
+	b, registry, runs, release := gatedInstallBMC(t)
+	fail := b.stock.VM + ".fail"
+	if err := os.WriteFile(fail, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sel := selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"}
+	first, _ := acceptedUpdate(t, b, sel)
+	if task := taskReaches(t, b, first, "Exception"); !strings.Contains(task.Message, "install the stock BFB through dh-dpu-bmc") {
+		t.Fatalf("failed task %+v", task)
+	}
+	if err := os.Remove(fail); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	retry, _ := acceptedUpdate(t, b, sel)
+	if retry == first {
+		t.Fatal("the retry got the failed task")
+	}
+	taskReaches(t, b, retry, "Completed")
+	if count := runs(); count != 2 {
+		t.Fatalf("%d runs of the BMC install, want the failed one and the retry", count)
+	}
+	taskReaches(t, b, first, "Exception")
+}
+
+// The refusal does not depend on what the second request names: an install with another bf.cfg, or of the other
+// shape, is refused while one runs, and nothing is queued behind it.
+func TestInstallRequestForOtherContentDuringAnInstallIsRefused(t *testing.T) {
+	b, registry, runs, release := gatedInstallBMC(t)
+	first, _ := acceptedUpdate(t, b, selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"})
+	other := selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/b"}
+	refusedUpdate(t, b, other, first)
+	_, native := nicoServer(t, bfbImage("pinned"))
+	refusedUpdate(t, b, native, first)
+	release()
+	taskReaches(t, b, first, "Completed")
+	if tasks, count := taskCount(b), runs(); tasks != 1 || count != 1 {
+		t.Fatalf("%d tasks and %d installs after two refused requests, want 1 and 1", tasks, count)
+	}
+	// The refused install is installed when it is asked for again.
+	second, _ := acceptedUpdate(t, b, other)
+	taskReaches(t, b, second, "Completed")
+	if count := runs(); count != 2 {
+		t.Fatalf("%d installs, want 2", count)
+	}
+}
+
+// A request that arrives during an install is refused before the proxy fetches its bf.cfg: a slow registry must not
+// carry the request past the end of the running install, where it would be accepted and the DPU installed again.
+func TestInstallRequestDuringAnInstallIsRefusedBeforeItsConfigIsFetched(t *testing.T) {
+	b, registry, runs, release := gatedInstallBMC(t)
+	first, _ := acceptedUpdate(t, b, selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"})
+	// The duplicate arrives while the first install runs; the registry would answer for its bf.cfg only after that
+	// install is over.
+	duplicate, answerConfig := heldUpdate(t, b, registry)
+	release()
+	taskReaches(t, b, first, "Completed")
+	answerConfig()
+	if status := <-duplicate; status != http.StatusBadRequest {
+		t.Errorf("an install request that arrived during an install: %d, want 400", status)
+	}
+	if fileExists(b.stock.VM + ".config-requested") {
+		t.Error("the proxy fetched the bf.cfg of a request it had to refuse")
+	}
+	// Whatever the reply, wait for an install it started, so that the test's files outlive it.
+	b.installMu.Lock()
+	tasks, count := taskCount(b), runs()
+	b.installMu.Unlock()
+	if tasks != 1 || count != 1 {
+		t.Fatalf("%d tasks and %d installs for one install and a request during it, want 1 and 1", tasks, count)
+	}
+}
+
+// A request that arrives while the BMC is idle is still checked when the proxy has its bf.cfg: if another install was
+// accepted during the fetch, the request is refused.
+func TestInstallRequestOvertakenDuringItsConfigFetchIsRefused(t *testing.T) {
+	b, registry, runs, release := gatedInstallBMC(t)
+	slow, answerConfig := heldUpdate(t, b, registry)
+	if !fileExists(b.stock.VM + ".config-requested") {
+		t.Fatalf("a request to an idle BMC was answered %d before its bf.cfg was fetched", <-slow)
+	}
+	first, _ := acceptedUpdate(t, b, selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"})
+	answerConfig()
+	if status := <-slow; status != http.StatusBadRequest {
+		t.Errorf("a request overtaken by another install: %d, want 400", status)
+	}
+	release()
+	taskReaches(t, b, first, "Completed")
+	b.installMu.Lock()
+	tasks, count := taskCount(b), runs()
+	b.installMu.Unlock()
+	if tasks != 1 || count != 1 {
+		t.Fatalf("%d tasks and %d installs, want 1 and 1", tasks, count)
+	}
+}

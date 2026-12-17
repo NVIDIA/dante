@@ -146,6 +146,11 @@ func (s *bmcState) registry() (*http.Client, error) {
 // the virtual-board suffix over RShim (installStock), and the proxy reports that BFB's firmware versions. NICo's native
 // install has no bf.cfg and no registry, and its BFB need not be the pinned one (nativeUpdate).
 func (b *bmc) simpleUpdate(sel selection, header http.Header) (int, any) {
+	// Before anything that takes time: a request that waited on the registry for its bf.cfg while an install ran
+	// would otherwise be judged after that install ended, be accepted, and install the DPU again.
+	if busy := b.installInProgress(sel); busy != nil {
+		return http.StatusBadRequest, busy
+	}
 	if sel.native && b.stock != nil && b.stock.InGuest {
 		return http.StatusBadRequest, redfishError("Base.1.13.0.GeneralError", "NICo BMC requires a DPF install with bf.cfg")
 	}
@@ -160,7 +165,10 @@ func (b *bmc) simpleUpdate(sel selection, header http.Header) (int, any) {
 	if err != nil {
 		return http.StatusBadRequest, redfishError("Base.1.13.0.ResourceAtUriUnauthorized", "fetch bf.cfg: "+err.Error())
 	}
-	id := b.state.newTask("installing " + sel.bfb)
+	id, busy := b.acceptInstall(sel)
+	if busy != nil {
+		return http.StatusBadRequest, busy
+	}
 	go func() {
 		b.installMu.Lock()
 		defer b.installMu.Unlock()
@@ -177,6 +185,53 @@ func (b *bmc) simpleUpdate(sel selection, header http.Header) (int, any) {
 	header.Set("Location", "/redfish/v1/TaskService/Tasks/"+id)
 	_, value := b.state.task(id)
 	return http.StatusAccepted, value
+}
+
+// updateInProgress is the message of the reply to an install request that arrives while another install is queued or
+// running: the text of the stock BlueField-3 BMC firmware (4.15.0). DPF's provisioning controller waits and asks
+// again when a SimpleUpdate is answered 400 with "Another update is in progress" in the body. The status code and the
+// error envelope follow what that controller expects; they are not verified against the firmware.
+const updateInProgress = "Another update is in progress. Retry the update operation once it is complete."
+
+// installInProgress is the reply that refuses an install request while the install this BMC accepted last is queued
+// or running: 400 with updateInProgress, for the same content or not, and no task. A client that submits one install
+// twice would otherwise have the DPU installed, booted, and then powered off and installed again by a queued second
+// task, after the client took that task for done. It is nil when no install is in progress: an install that completed
+// or failed refuses nothing.
+//
+// A request is checked twice. simpleUpdate checks it when it arrives, before the proxy fetches anything for it, so
+// that a request made during an install is refused however long its fetches would take. acceptInstall checks it again
+// in the same step that records its task, so that of the requests that arrived while the BMC was idle only one is
+// accepted. A request that arrived while the BMC was idle and is accepted after another install started and ended
+// during its fetch is a later install like any other: the proxy cannot tell it from one.
+func (b *bmc) installInProgress(sel selection) any {
+	b.acceptMu.Lock()
+	defer b.acceptMu.Unlock()
+	return b.refusal(sel)
+}
+
+// refusal is installInProgress for callers that hold acceptMu.
+func (b *bmc) refusal(sel selection) any {
+	if !b.state.taskRunning(b.accepted) {
+		return nil
+	}
+	log.Printf("%s: refused an install of %s: task %s is still installing", b.config.Name, sel.bfb, b.accepted)
+	return redfishError("Base.1.13.0.GeneralError", updateInProgress)
+}
+
+// acceptInstall gives an install request its task, or the reply that refuses it (installInProgress).
+func (b *bmc) acceptInstall(sel selection) (string, any) {
+	b.acceptMu.Lock()
+	defer b.acceptMu.Unlock()
+	if busy := b.refusal(sel); busy != nil {
+		return "", busy
+	}
+	if sel.native {
+		b.accepted = b.state.addTask("dsx-native-install", installTask{State: "Running", Message: "installing " + sel.bfb, Native: true})
+	} else {
+		b.accepted = b.state.newTask("installing " + sel.bfb)
+	}
+	return b.accepted, nil
 }
 
 func (b *bmc) installBFB(client *http.Client, sel selection, bfCfg []byte) error {
@@ -521,6 +576,13 @@ func (s *bmcState) setTask(id string, value installTask) {
 	defer s.mu.Unlock()
 	s.data.Tasks[id] = value
 	s.persist()
+}
+
+// taskRunning reports whether a task is queued or running: neither completed nor failed.
+func (s *bmcState) taskRunning(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.Tasks[id].State == "Running"
 }
 
 func (s *bmcState) task(id string) (int, any) {

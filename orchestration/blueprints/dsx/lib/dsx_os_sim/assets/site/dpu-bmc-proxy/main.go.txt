@@ -73,6 +73,9 @@ type bmc struct {
 	native    *nativeInstall
 	stateDir  string
 	installMu sync.Mutex
+	// accepted is the task of the install this BMC accepted last, under acceptMu (install.go, acceptInstall).
+	acceptMu sync.Mutex
+	accepted string
 }
 
 func main() {
