@@ -91,6 +91,48 @@ chassis_serial=${BMC_CHASSIS_SERIAL:-}
 case "$chassis_serial" in
   *[!A-Za-z0-9._-]*|-*) echo "invalid BMC_CHASSIS_SERIAL" >&2; exit 2 ;;
 esac
+# Simulated GPUs a host BMC lists in Redfish as processors of its system
+# (ProcessorType GPU, ids GPU_0 onward), where inventory readers count a
+# server's GPUs. BMC_GPU_COUNT is how many, 1 to 255, and BMC_GPU_MODEL the
+# Model each reports, for example "NVIDIA GB200"; BMC_GPU_MANUFACTURER replaces
+# the Manufacturer, NVIDIA. Both are letters, digits, ".", "_" and "-", with
+# spaces between them: the VM tooling writes /etc/vm/environment with every
+# value in single quotes, and this script passes them on quoted.
+# The adapter accepts them only for a host BMC with the
+# hpe_proliant_dl380a_gen11 or supermicro_x13 profile, which has no processor
+# inventory of its own. It is an inventory only: the host gets no device.
+# Unset, empty or 0 passes nothing, and the BMC's Redfish stays as it was:
+# no Processors link on the system and 404 for the collection. Set them in
+# /etc/vm/environment for the BMCs that should list GPUs.
+gpu_count=${BMC_GPU_COUNT:-0}
+gpu_model=${BMC_GPU_MODEL:-}
+gpu_manufacturer=${BMC_GPU_MANUFACTURER:-}
+case "$gpu_count" in
+  *[!0-9]*|''|????*) echo "invalid BMC_GPU_COUNT" >&2; exit 2 ;;
+esac
+[ "$gpu_count" -le 255 ] || { echo "invalid BMC_GPU_COUNT" >&2; exit 2; }
+for gpu_text in "$gpu_model" "$gpu_manufacturer"; do
+  case "$gpu_text" in
+    *[!A-Za-z0-9\ ._-]*|-*|\ *|*\ ) echo "invalid BMC_GPU_MODEL or BMC_GPU_MANUFACTURER" >&2; exit 2 ;;
+  esac
+done
+if [ "$gpu_count" -gt 0 ]; then
+  [ "$BMC_MACHINE_ROLE" = host ] || { echo "BMC_GPU_COUNT requires BMC_MACHINE_ROLE=host" >&2; exit 2; }
+  [ -n "$gpu_model" ] || { echo "BMC_GPU_COUNT requires BMC_GPU_MODEL" >&2; exit 2; }
+elif [ -n "$gpu_model$gpu_manufacturer" ]; then
+  echo "BMC_GPU_MODEL and BMC_GPU_MANUFACTURER require BMC_GPU_COUNT" >&2
+  exit 2
+fi
+# A listed GPU can be reported as an empty slot: name its processor id, for
+# example GPU_1, in this file on the BMC's machine, ids separated by
+# whitespace. The BMC looks at the file for every processor request, so the
+# GPU reports Status State Absent at once and is present again when its id is
+# removed; a missing file names none. Write a new file beside it and rename it
+# over this one: a redirect empties the file first. The exact format, and what
+# the BMC does with a file it cannot use, is in ../../UPSTREAM.md. The file is
+# in the BMC's state directory, which only root on the BMC's machine can
+# write; Redfish has no way to change it.
+gpu_absent_file=/var/lib/vm-bmc-mock/gpu-absent
 
 container_name=nico-bmc
 ready_file=/run/vm-nico-bmc-ready
@@ -197,6 +239,12 @@ if [ "$BMC_MACHINE_ROLE" = dpu ]; then
 fi
 if [ -n "$chassis_serial" ]; then
   set -- "$@" --chassis-serial "$chassis_serial"
+fi
+if [ "$gpu_count" -gt 0 ]; then
+  set -- "$@" --gpu-count "$gpu_count" --gpu-model "$gpu_model" --gpu-absent-file "$gpu_absent_file"
+  if [ -n "$gpu_manufacturer" ]; then
+    set -- "$@" --gpu-manufacturer "$gpu_manufacturer"
+  fi
 fi
 if [ "$hpe_legacy_restart" = true ]; then
   set -- "$@" --hpe-ilo5-legacy-graceful-restart

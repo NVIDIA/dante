@@ -15,6 +15,8 @@ use super::*;
 
 #[path = "tests/board.rs"]
 mod board;
+#[path = "tests/gpu.rs"]
+mod gpu;
 
 const IMAGE: &str = "http://example.com/config.img";
 const SHIM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/vm-bmc-virsh");
