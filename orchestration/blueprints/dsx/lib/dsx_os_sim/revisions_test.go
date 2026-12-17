@@ -22,7 +22,7 @@ import (
 
 const (
 	pinnedVmctl    = "c358830cc9afaa9cdaed0fd4c7c54746df0e3b52"
-	pinnedLibrary  = "5b9318e58d30d0fa68f604a3ac2b12e569ac51d6"
+	pinnedLibrary  = "43e37c16142d4dc7a97b675511533e252aaf20c2"
 	pinnedInfraSim = "6860b1dfcea28878cc983a362fab330982d43138"
 	// The infrasim_builder snapshot of package-snapshots.json: the lock commit's commit time.
 	pinnedBuilderSnapshot = "20261211T050445Z"
@@ -125,16 +125,16 @@ cat "$STATE/vm-source-arguments"
 		vmctlTag, libraryTag, qemu string
 		infraSim, infraSimImage    string
 	}{
-		{"empty settings keep the pins", nil, pinnedVmctl, pinnedLibrary, "c358830cc9af", "5b9318e58d30", pinnedQemuBuildID,
+		{"empty settings keep the pins", nil, pinnedVmctl, pinnedLibrary, "c358830cc9af", "43e37c16142d", pinnedQemuBuildID,
 			pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"settings that name the pins keep the pins' tags",
 			[]string{"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary,
 				"DSX_SITE_INFRASIM_COMMIT=" + pinnedInfraSim},
-			pinnedVmctl, pinnedLibrary, "c358830cc9af", "5b9318e58d30", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
+			pinnedVmctl, pinnedLibrary, "c358830cc9af", "43e37c16142d", pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"vmctl only", []string{"DSX_SITE_VMCTL_REVISION=" + otherVmctl},
-			otherVmctl, pinnedLibrary, otherVmctl, "5b9318e58d30", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
+			otherVmctl, pinnedLibrary, otherVmctl, "43e37c16142d", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"vmctl with the prefix of another commit", []string{"DSX_SITE_VMCTL_REVISION=" + samePrefix},
-			samePrefix, pinnedLibrary, samePrefix, "5b9318e58d30", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
+			samePrefix, pinnedLibrary, samePrefix, "43e37c16142d", otherQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"vmctl-library only", []string{"DSX_SITE_VMCTL_LIBRARY_REVISION=" + otherLibrary},
 			pinnedVmctl, otherLibrary, "c358830cc9af", otherLibrary, pinnedQemuBuildID, pinnedInfraSim, "localhost/stratumsim:6860b1df"},
 		{"all settings",
@@ -661,9 +661,9 @@ func TestBMCImageTagFollowsVmctlRevisions(t *testing.T) {
 	}
 	// The default tag of these inputs; settings that name the pins give it too. It moved from
 	// ba63eefd7c3818de42e338f1b76e8722 to 88c33960dc408d33d2a143d32de0e5c2, to f22743c9606ab5866a20e90ccacc4058, to
-	// 5d47eaa649bde732d5f03a8862547c2f and then to this value with the pins: the image embeds the BMC shim of the
-	// pinned vmctl, so every site's BMC image is a new image after a pin move.
-	const defaultTag = "de0ffc421860865b146caa68e2405d41"
+	// 5d47eaa649bde732d5f03a8862547c2f, to de0ffc421860865b146caa68e2405d41 and then to this value with the pins: the
+	// image embeds the BMC shim of the pinned vmctl, so every site's BMC image is a new image after a pin move.
+	const defaultTag = "d4f24b24d94614fa8b0398c6e288c8a6"
 	for _, env := range [][]string{nil, {"DSX_SITE_VMCTL_REVISION=" + pinnedVmctl, "DSX_SITE_VMCTL_LIBRARY_REVISION=" + pinnedLibrary}} {
 		if out, err := runFunctions(t, h, library, "vmctl_image_tag bmc", env...); err != nil || strings.TrimSpace(out) != defaultTag {
 			t.Errorf("%v: BMC image tag %q, want %s: %v", env, strings.TrimSpace(out), defaultTag, err)
@@ -906,7 +906,7 @@ func TestSourceRevisionsMustBeFullCommits(t *testing.T) {
 	h := newDestroyHarness(t, "exit 0\n")
 	for name, env := range map[string]string{
 		"branch":              "DSX_SITE_VMCTL_REVISION=main",
-		"abbreviated":         "DSX_SITE_VMCTL_LIBRARY_REVISION=5b9318e5",
+		"abbreviated":         "DSX_SITE_VMCTL_LIBRARY_REVISION=43e37c16",
 		"upper case":          "DSX_SITE_INFRASIM_COMMIT=" + strings.ToUpper(otherInfraSim),
 		"shell metacharacter": "DSX_SITE_INFRASIM_COMMIT=" + otherInfraSim[:39] + ";",
 		"41 characters":       "DSX_SITE_VMCTL_REVISION=" + otherVmctl + "0",
