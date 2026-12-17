@@ -567,6 +567,32 @@ func TestNativeSimpleUpdateFailsItsTask(t *testing.T) {
 	}
 }
 
+// NICo's native install submitted again while it runs is answered with the same task, in the shape NICo's client
+// decodes, and the DPU is installed once.
+func TestRepeatedNativeInstallRequestGetsTheRunningInstallsTask(t *testing.T) {
+	b, registry, runs, release := gatedInstallBMC(t)
+	_, sel := nicoServer(t, bfbImage("pinned"))
+	first, reply := acceptedUpdate(t, b, sel)
+	again, repeated := acceptedUpdate(t, b, sel)
+	if again != first || repeated != reply || !strings.HasPrefix(first, "dsx-native-install-") ||
+		!strings.Contains(repeated, `"MessageId":"TaskEvent.1.0.TaskStarted"`) {
+		t.Fatalf("repeat: task %s %s, want the first request's %s %s", again, repeated, first, reply)
+	}
+	release()
+	if task := taskReaches(t, b, first, "Completed"); !task.Native {
+		t.Fatalf("completed task %+v", task)
+	}
+	if count := runs(); count != 1 {
+		t.Fatalf("the DPU was installed %d times for one install submitted twice", count)
+	}
+	// A DPF install is another install: it gets its own task.
+	next, _ := acceptedUpdate(t, b, selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"})
+	if next == first {
+		t.Fatal("a DPF install got the native install's task")
+	}
+	taskReaches(t, b, next, "Completed")
+}
+
 // siteResolver answers every A query with address, as the site resolver the BMCs use answers for NICo's names.
 func siteResolver(t *testing.T, address net.IP) string {
 	t.Helper()

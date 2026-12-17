@@ -160,23 +160,55 @@ func (b *bmc) simpleUpdate(sel selection, header http.Header) (int, any) {
 	if err != nil {
 		return http.StatusBadRequest, redfishError("Base.1.13.0.ResourceAtUriUnauthorized", "fetch bf.cfg: "+err.Error())
 	}
-	id := b.state.newTask("installing " + sel.bfb)
-	go func() {
-		b.installMu.Lock()
-		defer b.installMu.Unlock()
-		// The DPU is about to be reinstalled: a native install's boot record no longer describes it.
-		b.state.setNativeBoot("")
-		if err := b.installBFB(client, sel, bfCfg); err != nil {
-			log.Printf("%s: install %s: %v", b.config.Name, sel.bfb, err)
-			b.state.setTask(id, installTask{State: "Exception", Message: err.Error()})
-			return
-		}
-		log.Printf("%s: installed %s", b.config.Name, sel.bfb)
-		b.state.setTask(id, installTask{State: "Completed", Percent: 100, Message: "installed " + sel.bfb})
-	}()
+	id, started := b.acceptInstall(sel, bfCfg)
+	if started {
+		go func() {
+			b.installMu.Lock()
+			defer b.installMu.Unlock()
+			// The DPU is about to be reinstalled: a native install's boot record no longer describes it.
+			b.state.setNativeBoot("")
+			if err := b.installBFB(client, sel, bfCfg); err != nil {
+				log.Printf("%s: install %s: %v", b.config.Name, sel.bfb, err)
+				b.state.setTask(id, installTask{State: "Exception", Message: err.Error()})
+				return
+			}
+			log.Printf("%s: installed %s", b.config.Name, sel.bfb)
+			b.state.setTask(id, installTask{State: "Completed", Percent: 100, Message: "installed " + sel.bfb})
+		}()
+	}
 	header.Set("Location", "/redfish/v1/TaskService/Tasks/"+id)
 	_, value := b.state.task(id)
 	return http.StatusAccepted, value
+}
+
+// acceptedInstall is an install the BMC accepted: its task and what it installs, the bf.cfg by its digest.
+type acceptedInstall struct {
+	id    string
+	sel   selection
+	bfCfg [sha256.Size]byte
+}
+
+// acceptInstall gives an install request its task and reports whether the caller has to start the install. A request
+// that repeats the install this BMC accepted last (the same BFB and the same bf.cfg) while that install is still
+// queued or running gets that install's task, and nothing is started: a client that submits one install twice would
+// otherwise have the DPU installed, booted, and then powered off and installed again by the queued second task, after
+// the client took that task for done. Every other request gets a new task, which waits its turn behind installMu: an
+// install that finished or failed never stands in for a later one, and neither does one for other content.
+func (b *bmc) acceptInstall(sel selection, bfCfg []byte) (string, bool) {
+	b.acceptMu.Lock()
+	defer b.acceptMu.Unlock()
+	next := acceptedInstall{sel: sel, bfCfg: sha256.Sum256(bfCfg)}
+	if last := b.accepted; last.sel == next.sel && last.bfCfg == next.bfCfg && b.state.taskRunning(last.id) {
+		log.Printf("%s: %s is already being installed: answering with its task %s", b.config.Name, sel.bfb, last.id)
+		return last.id, false
+	}
+	if sel.native {
+		next.id = b.state.addTask("dsx-native-install", installTask{State: "Running", Message: "installing " + sel.bfb, Native: true})
+	} else {
+		next.id = b.state.newTask("installing " + sel.bfb)
+	}
+	b.accepted = next
+	return next.id, true
 }
 
 func (b *bmc) installBFB(client *http.Client, sel selection, bfCfg []byte) error {
@@ -521,6 +553,13 @@ func (s *bmcState) setTask(id string, value installTask) {
 	defer s.mu.Unlock()
 	s.data.Tasks[id] = value
 	s.persist()
+}
+
+// taskRunning reports whether a task is queued or running: neither completed nor failed.
+func (s *bmcState) taskRunning(id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.Tasks[id].State == "Running"
 }
 
 func (s *bmcState) task(id string) (int, any) {

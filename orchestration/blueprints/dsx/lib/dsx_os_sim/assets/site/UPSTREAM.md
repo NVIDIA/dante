@@ -107,6 +107,12 @@ the target host. DANTE stages them as `site/` next to DANTE's own in-tree
   | DPF | `HTTPS` | `<private IPv4>[:port]/bfb/??<bfb>,bfcfg/<name>?/bfb-to-install` | Fetched from DPF's registry, verified with DPF's CA in the BMC truststore; SHA-256 is the pinned stock BFB's | DPF's, then the virtual-board suffix |
   | NICo native | `HTTP` | `<DNS name or IPv4>[:port]//public/blobs/internal/aarch64/preingestion.bfb` | Fetched over plain HTTP; a well-formed BlueField-3 BFB of any build, its SHA-256 recorded | The virtual-board suffix alone |
 
+  A request that repeats the install the BMC accepted last (the same shape,
+  `ImageURI` and `bf.cfg` content) while that install is queued or running is
+  answered with that install's task, and nothing more is installed. Any other
+  request gets a new task and is installed in its turn. An install that
+  completed or failed does not answer for a later request.
+
   The native shape is the request NICo sends to return a DPU to its vanilla
   OS when it decommissions a managed host. The proxy resolves the server's
   name with the DNS of the BMC's own OOB gateway (the area's relay DNS,

@@ -294,21 +294,23 @@ func (b *bmc) nativeUpdate(sel selection, header http.Header) (int, any) {
 	if b.stock == nil {
 		return http.StatusBadRequest, redfishError("Base.1.13.0.GeneralError", "no stock BFB install is configured")
 	}
-	id := b.state.addTask("dsx-native-install", installTask{State: "Running", Message: "installing " + sel.bfb, Native: true})
-	go func() {
-		b.installMu.Lock()
-		defer b.installMu.Unlock()
-		// The DPU is about to be reinstalled: the last install's boot record no longer describes it.
-		b.state.setNativeBoot("")
-		installed, err := b.installNative(sel)
-		if err != nil {
-			log.Printf("%s: native install %s: %v", b.config.Name, sel.bfb, err)
-			b.state.setTask(id, installTask{State: "Exception", Message: err.Error(), Native: true})
-			return
-		}
-		log.Printf("%s: %s (native)", b.config.Name, installed)
-		b.state.setTask(id, installTask{State: "Completed", Percent: 100, Message: installed, Native: true})
-	}()
+	id, started := b.acceptInstall(sel, nil)
+	if started {
+		go func() {
+			b.installMu.Lock()
+			defer b.installMu.Unlock()
+			// The DPU is about to be reinstalled: the last install's boot record no longer describes it.
+			b.state.setNativeBoot("")
+			installed, err := b.installNative(sel)
+			if err != nil {
+				log.Printf("%s: native install %s: %v", b.config.Name, sel.bfb, err)
+				b.state.setTask(id, installTask{State: "Exception", Message: err.Error(), Native: true})
+				return
+			}
+			log.Printf("%s: %s (native)", b.config.Name, installed)
+			b.state.setTask(id, installTask{State: "Completed", Percent: 100, Message: installed, Native: true})
+		}()
+	}
 	header.Set("Location", "/redfish/v1/TaskService/Tasks/"+id)
 	_, value := b.state.task(id)
 	return http.StatusAccepted, value

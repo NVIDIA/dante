@@ -616,3 +616,160 @@ func TestGuestInstallPreservesVerifiedMediaOnMismatch(t *testing.T) {
 		t.Fatalf("unexpected pending media: %v, %v", files, err)
 	}
 }
+
+// gatedInstallBMC is a BMC whose stand-in vm CLI counts its runs, fails while a ".fail" file exists and otherwise
+// holds each install until release is called, with a stand-in for DPF's BFB registry serving the pinned BFB and the
+// bf.cfg files "bfcfg/a" and "bfcfg/b". It returns the BMC, the number of installs run so far and release.
+func gatedInstallBMC(t *testing.T) (*bmc, string, func() int, func()) {
+	t.Helper()
+	image := bfbImage("pinned")
+	b, vm := nativeBMC(t, image)
+	script := "#!/bin/sh\ncat >/dev/null\necho run >>\"$0.runs\"\n[ ! -e \"$0.fail\" ] || exit 1\n" +
+		"while [ ! -e \"$0.release\" ]; do sleep 0.05; done\n"
+	if err := os.WriteFile(vm, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	registry := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/bfb/bf-bundle.bfb":
+			_, _ = w.Write(image)
+		case "/bfb/bfcfg/a", "/bfb/bfcfg/b":
+			_, _ = w.Write([]byte("UPDATE_DPU_OS=yes\n# " + r.URL.Path + "\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(registry.Close)
+	b.state.data.Truststore["1"] = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: registry.Certificate().Raw}))
+	runs := func() int {
+		log, _ := os.ReadFile(vm + ".runs")
+		return strings.Count(string(log), "run\n")
+	}
+	release := func() {
+		if err := os.WriteFile(vm+".release", nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An install still held when the test ends is let go, so that its goroutine does not outlive the test's files.
+	t.Cleanup(release)
+	return b, strings.TrimPrefix(registry.URL, "https://"), runs, release
+}
+
+// acceptedUpdate sends a DPU_OS install and returns its task's ID and the reply, which must be 202 with the task's
+// monitor in Location.
+func acceptedUpdate(t *testing.T, b *bmc, sel selection) (string, string) {
+	t.Helper()
+	header := http.Header{}
+	status, value := b.simpleUpdate(sel, header)
+	location := header.Get("Location")
+	if status != http.StatusAccepted || !taskPath.MatchString(location) {
+		t.Fatalf("SimpleUpdate: %d %v at %q", status, value, location)
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return taskPath.FindStringSubmatch(location)[1], string(raw)
+}
+
+// taskReaches waits until a task has left "Running" and fails unless it ended in the state wanted.
+func taskReaches(t *testing.T, b *bmc, id, want string) installTask {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		b.state.mu.Lock()
+		task := b.state.data.Tasks[id]
+		b.state.mu.Unlock()
+		if task.State == want {
+			return task
+		}
+		if task.State != "Running" || time.Now().After(deadline) {
+			t.Fatalf("task %s: %+v, want %s", id, task, want)
+		}
+	}
+}
+
+// A client that submits the same install again while it is queued or running is answered with the same task, and the
+// DPU is installed once. Once that install is done, the same request is a new install.
+func TestRepeatedInstallRequestGetsTheRunningInstallsTask(t *testing.T) {
+	b, registry, runs, release := gatedInstallBMC(t)
+	sel := selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"}
+	first, reply := acceptedUpdate(t, b, sel)
+	for attempt := range 3 {
+		if again, repeated := acceptedUpdate(t, b, sel); again != first || repeated != reply {
+			t.Fatalf("repeat %d: task %s %s, want the first request's %s %s", attempt, again, repeated, first, reply)
+		}
+	}
+	b.state.mu.Lock()
+	count := len(b.state.data.Tasks)
+	b.state.mu.Unlock()
+	if count != 1 {
+		t.Fatalf("%d tasks after a repeated request, want 1", count)
+	}
+	release()
+	if task := taskReaches(t, b, first, "Completed"); task.Percent != 100 {
+		t.Fatalf("completed task %+v", task)
+	}
+	if count := runs(); count != 1 {
+		t.Fatalf("the DPU was installed %d times for one install submitted four times", count)
+	}
+	// The finished install does not answer for a later one.
+	second, _ := acceptedUpdate(t, b, sel)
+	if second == first {
+		t.Fatal("a request after the install completed got the completed task")
+	}
+	taskReaches(t, b, second, "Completed")
+	if count := runs(); count != 2 {
+		t.Fatalf("%d installs after a second install was requested, want 2", count)
+	}
+}
+
+// A failed install does not answer for the retry: the same request gets a new task and the DPU is installed.
+func TestInstallRequestAfterAFailureStartsANewInstall(t *testing.T) {
+	b, registry, runs, release := gatedInstallBMC(t)
+	fail := b.stock.VM + ".fail"
+	if err := os.WriteFile(fail, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sel := selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"}
+	first, _ := acceptedUpdate(t, b, sel)
+	if task := taskReaches(t, b, first, "Exception"); !strings.Contains(task.Message, "install the stock BFB through dh-dpu-bmc") {
+		t.Fatalf("failed task %+v", task)
+	}
+	if err := os.Remove(fail); err != nil {
+		t.Fatal(err)
+	}
+	release()
+	retry, _ := acceptedUpdate(t, b, sel)
+	if retry == first {
+		t.Fatal("the retry got the failed task")
+	}
+	taskReaches(t, b, retry, "Completed")
+	if count := runs(); count != 2 {
+		t.Fatalf("%d runs of the BMC install, want the failed one and the retry", count)
+	}
+	taskReaches(t, b, first, "Exception")
+}
+
+// Only a repeat of the install accepted last is answered with its task: an install with another bf.cfg is queued
+// behind the running one as before, and so is a return to the first bf.cfg after it.
+func TestInstallRequestForOtherContentIsQueued(t *testing.T) {
+	b, registry, runs, release := gatedInstallBMC(t)
+	a := selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"}
+	other := selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/b"}
+	first, _ := acceptedUpdate(t, b, a)
+	second, _ := acceptedUpdate(t, b, other)
+	third, _ := acceptedUpdate(t, b, a)
+	if first == second || second == third || first == third {
+		t.Fatalf("tasks %s, %s, %s: want three", first, second, third)
+	}
+	if again, _ := acceptedUpdate(t, b, a); again != third {
+		t.Fatalf("a repeat of the install accepted last got %s, want %s", again, third)
+	}
+	release()
+	for _, id := range []string{first, second, third} {
+		taskReaches(t, b, id, "Completed")
+	}
+	if count := runs(); count != 3 {
+		t.Fatalf("%d installs for three different requests in a row, want 3", count)
+	}
+}
