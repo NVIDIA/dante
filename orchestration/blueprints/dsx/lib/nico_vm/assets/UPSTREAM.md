@@ -172,11 +172,35 @@ Only a host-role BMC with the `hpe_proliant_dl380a_gen11` or `supermicro_x13`
 profile accepts them, the profiles that have no processor inventory of their
 own; other profiles and DPU BMCs refuse them at startup. It is an inventory
 only: the host gets no device, and the BMC serves no metrics or sensors for
-the GPUs. The absent file names processor ids, separated by whitespace, whose
-slots are empty: the BMC reads it for every processor request, keeps such a
+the GPUs. Every reader that follows the new link sees the GPUs, also the
+absent ones, not only a reader that counts them: NICo's hardware health
+discovery reads each processor, and its BMC explorer records the processors of
+the systems it reads them from (in NICo v2.4.0, one NVIDIA platform and not
+these profiles).
+
+The absent file names the GPUs whose slots are empty. The BMC keeps such a
 GPU in the collection and reports its `Status` `State` as `Absent`, until the
-id is removed from the file. A missing file names none, and ids the BMC does
-not list are ignored. Redfish cannot change the file.
+id is removed from the file. Its format:
+
+- UTF-8 text of processor ids separated by whitespace (spaces, tabs, line
+  ends, also CRLF), optionally after a byte order mark.
+- An id is exactly what the BMC lists: `GPU_0`, `GPU_12`. `gpu_0`, `GPU_01`
+  and `GPU_0,GPU_1` are not ids. An entry that is not the id of a listed GPU
+  is ignored and logged (the first eight of a file); the other entries count.
+- A missing file names no GPU.
+- A file the BMC cannot use changes nothing: the BMC keeps the list it read
+  last, which is empty if it never read one, and logs why. That is a file
+  larger than 64 KiB, one that is not UTF-8 or cannot be read, and anything
+  that is not a regular file. A symbolic link is followed and must lead to a
+  regular file.
+- The BMC checks the file's identity, size and times for every processor
+  request and reads it only when they changed, so reading the collection with
+  all its members reads it at most once, and a change is logged once.
+- Replace the file by writing a new one beside it and renaming it over the
+  old one. A shell redirect empties the file before it writes, and a request
+  in between would report every GPU present.
+
+Redfish cannot change the file.
 `nico-local/bmc/run-bmc.sh` passes the options only when `BMC_GPU_COUNT` is
 1 to 255, with the required `BMC_GPU_MODEL` and the optional
 `BMC_GPU_MANUFACTURER` (letters, digits, `.`, `_` and `-`, with spaces
@@ -192,7 +216,13 @@ env:
   BMC_GPU_MODEL: {value: "NVIDIA GB200"}
 ```
 
-and, on that BMC's machine, `echo GPU_1 >/var/lib/vm-bmc-mock/gpu-absent`
+and, on that BMC's machine,
+
+```sh
+echo GPU_1 >/var/lib/vm-bmc-mock/gpu-absent.new
+mv /var/lib/vm-bmc-mock/gpu-absent.new /var/lib/vm-bmc-mock/gpu-absent
+```
+
 reports the second GPU as absent and `rm /var/lib/vm-bmc-mock/gpu-absent`
 as present again. A BMC without the count answers as before: its system has
 no `Processors` link and the collection answers 404. No stack sets it.

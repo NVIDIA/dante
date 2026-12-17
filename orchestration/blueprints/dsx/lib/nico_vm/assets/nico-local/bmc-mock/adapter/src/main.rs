@@ -180,9 +180,10 @@ struct Args {
     #[clap(long, value_parser = parse_gpu_text)]
     gpu_manufacturer: Option<String>,
     /// A file that names the listed GPUs to report as absent: processor ids
-    /// such as `GPU_1`, separated by whitespace. The BMC reads it for every
-    /// processor request, so a change needs no restart; a missing file names
-    /// none. Without the option every listed GPU is present.
+    /// such as `GPU_1`, separated by whitespace; see `gpu::AbsentFile` for
+    /// the format. The BMC looks at it for every processor request, so a
+    /// change needs no restart; a missing file names none. Without the option
+    /// every listed GPU is present.
     #[clap(long)]
     gpu_absent_file: Option<PathBuf>,
 }
@@ -308,7 +309,7 @@ impl Args {
                 .clone()
                 .unwrap_or_else(|| "NVIDIA".to_owned()),
             model,
-            absent_file: self.gpu_absent_file.clone(),
+            absent: self.gpu_absent_file.clone().map(gpu::AbsentFile::new),
         }))
     }
 

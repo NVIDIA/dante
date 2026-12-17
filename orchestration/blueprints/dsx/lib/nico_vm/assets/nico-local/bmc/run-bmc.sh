@@ -123,13 +123,15 @@ elif [ -n "$gpu_model$gpu_manufacturer" ]; then
   echo "BMC_GPU_MODEL and BMC_GPU_MANUFACTURER require BMC_GPU_COUNT" >&2
   exit 2
 fi
-# A listed GPU can be reported as an empty slot: write its processor id, for
-# example GPU_1, into this file on the BMC's machine, ids separated by
-# whitespace. The BMC reads the file for every processor request, so the GPU
-# reports Status State Absent at once and is present again when its id is
-# removed; a missing file names none. The file is in the BMC's state
-# directory, which only root on the BMC's machine can write; Redfish has no
-# way to change it.
+# A listed GPU can be reported as an empty slot: name its processor id, for
+# example GPU_1, in this file on the BMC's machine, ids separated by
+# whitespace. The BMC looks at the file for every processor request, so the
+# GPU reports Status State Absent at once and is present again when its id is
+# removed; a missing file names none. Write a new file beside it and rename it
+# over this one: a redirect empties the file first. The exact format, and what
+# the BMC does with a file it cannot use, is in ../../UPSTREAM.md. The file is
+# in the BMC's state directory, which only root on the BMC's machine can
+# write; Redfish has no way to change it.
 gpu_absent_file=/var/lib/vm-bmc-mock/gpu-absent
 
 container_name=nico-bmc
