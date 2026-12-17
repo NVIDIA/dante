@@ -688,22 +688,55 @@ func taskReaches(t *testing.T, b *bmc, id, want string) installTask {
 	}
 }
 
-// A client that submits the same install again while it is queued or running is answered with the same task, and the
-// DPU is installed once. Once that install is done, the same request is a new install.
-func TestRepeatedInstallRequestGetsTheRunningInstallsTask(t *testing.T) {
+// refusedUpdate sends a DPU_OS install that must be refused as a BMC with an update in progress refuses it, while
+// the task named is running: 400, a Redfish error with exactly the firmware's message, and neither a task nor its
+// monitor.
+func refusedUpdate(t *testing.T, b *bmc, sel selection, running string) {
+	t.Helper()
+	header := http.Header{}
+	status, value := b.simpleUpdate(sel, header)
+	raw, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Error struct {
+			Code     string                                `json:"code"`
+			Message  string                                `json:"message"`
+			Extended []struct{ MessageId, Message string } `json:"@Message.ExtendedInfo"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		t.Fatal(err)
+	}
+	// The stock BlueField-3 BMC firmware's text, which has the phrase DPF's controller looks for.
+	const want = "Another update is in progress. Retry the update operation once it is complete."
+	if status != http.StatusBadRequest || len(header) != 0 || reply.Error.Code != "Base.1.13.0.GeneralError" ||
+		reply.Error.Message != want || len(reply.Error.Extended) != 1 || reply.Error.Extended[0].Message != want ||
+		reply.Error.Extended[0].MessageId != reply.Error.Code {
+		t.Fatalf("SimpleUpdate during task %s: %d %s with header %v, want 400 and %q", running, status, raw, header, want)
+	}
+}
+
+// taskCount is the number of tasks the BMC has recorded.
+func taskCount(b *bmc) int {
+	b.state.mu.Lock()
+	defer b.state.mu.Unlock()
+	return len(b.state.data.Tasks)
+}
+
+// A client that submits an install again while it is queued or running is refused as a BMC with an update in progress
+// refuses it, gets no task, and the DPU is installed once. Once that install is done, the same request is a new
+// install.
+func TestInstallRequestDuringAnInstallIsRefused(t *testing.T) {
 	b, registry, runs, release := gatedInstallBMC(t)
 	sel := selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"}
-	first, reply := acceptedUpdate(t, b, sel)
-	for attempt := range 3 {
-		if again, repeated := acceptedUpdate(t, b, sel); again != first || repeated != reply {
-			t.Fatalf("repeat %d: task %s %s, want the first request's %s %s", attempt, again, repeated, first, reply)
-		}
+	first, _ := acceptedUpdate(t, b, sel)
+	for range 3 {
+		refusedUpdate(t, b, sel, first)
 	}
-	b.state.mu.Lock()
-	count := len(b.state.data.Tasks)
-	b.state.mu.Unlock()
-	if count != 1 {
-		t.Fatalf("%d tasks after a repeated request, want 1", count)
+	if count := taskCount(b); count != 1 {
+		t.Fatalf("%d tasks after refused requests, want 1", count)
 	}
 	release()
 	if task := taskReaches(t, b, first, "Completed"); task.Percent != 100 {
@@ -712,7 +745,7 @@ func TestRepeatedInstallRequestGetsTheRunningInstallsTask(t *testing.T) {
 	if count := runs(); count != 1 {
 		t.Fatalf("the DPU was installed %d times for one install submitted four times", count)
 	}
-	// The finished install does not answer for a later one.
+	// The finished install refuses nothing.
 	second, _ := acceptedUpdate(t, b, sel)
 	if second == first {
 		t.Fatal("a request after the install completed got the completed task")
@@ -723,7 +756,7 @@ func TestRepeatedInstallRequestGetsTheRunningInstallsTask(t *testing.T) {
 	}
 }
 
-// A failed install does not answer for the retry: the same request gets a new task and the DPU is installed.
+// A failed install refuses nothing: the same request gets a new task and the DPU is installed.
 func TestInstallRequestAfterAFailureStartsANewInstall(t *testing.T) {
 	b, registry, runs, release := gatedInstallBMC(t)
 	fail := b.stock.VM + ".fail"
@@ -750,26 +783,24 @@ func TestInstallRequestAfterAFailureStartsANewInstall(t *testing.T) {
 	taskReaches(t, b, first, "Exception")
 }
 
-// Only a repeat of the install accepted last is answered with its task: an install with another bf.cfg is queued
-// behind the running one as before, and so is a return to the first bf.cfg after it.
-func TestInstallRequestForOtherContentIsQueued(t *testing.T) {
+// The refusal does not depend on what the second request names: an install with another bf.cfg, or of the other
+// shape, is refused while one runs, and nothing is queued behind it.
+func TestInstallRequestForOtherContentDuringAnInstallIsRefused(t *testing.T) {
 	b, registry, runs, release := gatedInstallBMC(t)
-	a := selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"}
+	first, _ := acceptedUpdate(t, b, selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"})
 	other := selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/b"}
-	first, _ := acceptedUpdate(t, b, a)
-	second, _ := acceptedUpdate(t, b, other)
-	third, _ := acceptedUpdate(t, b, a)
-	if first == second || second == third || first == third {
-		t.Fatalf("tasks %s, %s, %s: want three", first, second, third)
-	}
-	if again, _ := acceptedUpdate(t, b, a); again != third {
-		t.Fatalf("a repeat of the install accepted last got %s, want %s", again, third)
-	}
+	refusedUpdate(t, b, other, first)
+	_, native := nicoServer(t, bfbImage("pinned"))
+	refusedUpdate(t, b, native, first)
 	release()
-	for _, id := range []string{first, second, third} {
-		taskReaches(t, b, id, "Completed")
+	taskReaches(t, b, first, "Completed")
+	if tasks, count := taskCount(b), runs(); tasks != 1 || count != 1 {
+		t.Fatalf("%d tasks and %d installs after two refused requests, want 1 and 1", tasks, count)
 	}
-	if count := runs(); count != 3 {
-		t.Fatalf("%d installs for three different requests in a row, want 3", count)
+	// The refused install is installed when it is asked for again.
+	second, _ := acceptedUpdate(t, b, other)
+	taskReaches(t, b, second, "Completed")
+	if count := runs(); count != 2 {
+		t.Fatalf("%d installs, want 2", count)
 	}
 }

@@ -567,30 +567,33 @@ func TestNativeSimpleUpdateFailsItsTask(t *testing.T) {
 	}
 }
 
-// NICo's native install submitted again while it runs is answered with the same task, in the shape NICo's client
-// decodes, and the DPU is installed once.
-func TestRepeatedNativeInstallRequestGetsTheRunningInstallsTask(t *testing.T) {
+// NICo's native install submitted again while it runs is refused in the same way, and so is a DPF install: the DPU
+// is installed once. NICo's client reports the 400 as an error, and NICo submits the install again on a later pass.
+func TestNativeInstallRequestDuringAnInstallIsRefused(t *testing.T) {
 	b, registry, runs, release := gatedInstallBMC(t)
 	_, sel := nicoServer(t, bfbImage("pinned"))
 	first, reply := acceptedUpdate(t, b, sel)
-	again, repeated := acceptedUpdate(t, b, sel)
-	if again != first || repeated != reply || !strings.HasPrefix(first, "dsx-native-install-") ||
-		!strings.Contains(repeated, `"MessageId":"TaskEvent.1.0.TaskStarted"`) {
-		t.Fatalf("repeat: task %s %s, want the first request's %s %s", again, repeated, first, reply)
+	if !strings.HasPrefix(first, "dsx-native-install-") || !strings.Contains(reply, `"MessageId":"TaskEvent.1.0.TaskStarted"`) {
+		t.Fatalf("accepted task %s %s", first, reply)
 	}
+	refusedUpdate(t, b, sel, first)
+	refusedUpdate(t, b, selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"}, first)
 	release()
 	if task := taskReaches(t, b, first, "Completed"); !task.Native {
 		t.Fatalf("completed task %+v", task)
 	}
-	if count := runs(); count != 1 {
-		t.Fatalf("the DPU was installed %d times for one install submitted twice", count)
+	if tasks, count := taskCount(b), runs(); tasks != 1 || count != 1 {
+		t.Fatalf("%d tasks and %d installs for one install submitted three times, want 1 and 1", tasks, count)
 	}
-	// A DPF install is another install: it gets its own task.
-	next, _ := acceptedUpdate(t, b, selection{host: registry, bfb: "bf-bundle.bfb", bfCfg: "bfcfg/a"})
-	if next == first {
-		t.Fatal("a DPF install got the native install's task")
+	// The same request after the install is a new native install.
+	second, _ := acceptedUpdate(t, b, sel)
+	if second == first {
+		t.Fatal("a request after the install completed got the completed task")
 	}
-	taskReaches(t, b, next, "Completed")
+	taskReaches(t, b, second, "Completed")
+	if count := runs(); count != 2 {
+		t.Fatalf("%d installs after a second install was requested, want 2", count)
+	}
 }
 
 // siteResolver answers every A query with address, as the site resolver the BMCs use answers for NICo's names.
