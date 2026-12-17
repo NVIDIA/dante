@@ -1312,8 +1312,8 @@ The deploy attaches it to each stock DPU BMC and DPU. The installed guest
 signals OS-up through the stock boot-control driver and its Arm firmware call; reported firmware
 versions are modeled inventory, while the DPU runs QEMU firmware.
 The device requires Arm KVM and a vmctl runtime with I²C target and ArmPlatform
-support. The DSX site stock-unit profile selects the matching Core and library
-revisions when neither revision is overridden.
+support. The DSX site pins name Core and library revisions that have both;
+a site that overrides a revision must name one that does.
 The BMC's `DPU_SYS_IMAGE` firmware inventory entry carries a system image GUID formed from the DPU's PF0 MAC, as on
 a BlueField-3 (`0300` after the first six hexadecimal digits). NICo reads the PF0 MAC back from it to pair the DPU with
 its host.

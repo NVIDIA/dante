@@ -176,8 +176,9 @@ See `THIRD_PARTY_NOTICE` for paths, attribution, and the pinned source revision.
 
 The DSX container and publication tools build [OSS vmctl](https://github.com/dsx-ai-factory/vmctl)
 from a full commit SHA. The [source downloader](orchestration/blueprints/dsx/assets/ci/vmctl-artifacts/fetch-release.sh)
-verifies the archive checksum before extraction. The DSX site uses its own
-qualified vmctl and vmctl-library revision pairs.
+verifies the archive checksum before extraction. The DSX site builds from its
+own pair of vmctl and vmctl-library commits, the pins in
+[dsx-site.sh](orchestration/blueprints/dsx/lib/dsx_os_sim/assets/dsx-site.sh).
 
 The bundled orchestration name and logo assets are separately governed NVIDIA brand assets and
 are not licensed under Apache-2.0. The Apache License does not grant trademark
