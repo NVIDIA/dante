@@ -5,12 +5,50 @@ package dsx_os_sim
 
 import (
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
+
+func TestVMProjectConfigMatchesSourceCapabilities(t *testing.T) {
+	site := readAsset(t, "assets/dsx-site.sh")
+	_, body, found := strings.Cut(site, "vm_project_config() {")
+	body, _, end := strings.Cut(body, "\n}")
+	if !found || !end {
+		t.Fatal("vm_project_config not found")
+	}
+	const upload = `yaml:"max-upload-mib,omitempty"`
+	const timeout = `case "virtual-media-import":`
+	for _, fields := range []string{"", upload, timeout, upload + "\n" + timeout} {
+		dir := t.TempDir()
+		config := filepath.Join(dir, "internal", "projectconfig")
+		if err := os.MkdirAll(config, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(config, "config.go"), []byte(fields), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("bash", "-ec", "vm_project_config() {"+body+"\n}\nvm_project_config")
+		cmd.Env = append(os.Environ(), "SOURCE="+dir)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("vm_project_config: %v\n%s", err, out)
+		}
+		want := "ssh:\n  strict-host-key-checking: true\ntimeouts:\n  database-lock: 120s\n"
+		if fields == upload+"\n"+timeout {
+			want += "  virtual-media-import: 15m\nvirtual-media:\n  max-upload-mib: 8192\n"
+		}
+		if string(out) != want {
+			t.Errorf("vmctl fields %q: got %q, want %q", fields, out, want)
+		}
+	}
+}
 
 func readAsset(t *testing.T, name string) string {
 	t.Helper()
@@ -131,5 +169,93 @@ func TestHostBMCsForceAStalledGracefulRestart(t *testing.T) {
 	}
 	if found != len(hosts) {
 		t.Errorf("found %d host BMCs, want the %d named ones", found, len(hosts))
+	}
+}
+
+// Only csc-host's BMC fetches its virtual media again when it starts the host: the CSC reimage checks the ISO
+// server's log for a read of its image after its reset. The other BMCs keep bmc-mock's default.
+func TestOnlyTheCSCHostBMCFetchesVirtualMediaAgainOnStart(t *testing.T) {
+	for name, vm := range readStack(t) {
+		var spec struct {
+			Env map[string]struct {
+				Value string `yaml:"value"`
+			} `yaml:"env"`
+		}
+		encoded, err := yaml.Marshal(vm)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := yaml.Unmarshal(encoded, &spec); err != nil {
+			t.Fatal(err)
+		}
+		reinsert, set := spec.Env["BMC_VIRTUAL_MEDIA_REINSERT_ON_START"]
+		switch {
+		case name == "csc-host-bmc" && reinsert.Value != "true":
+			t.Errorf("%s: BMC_VIRTUAL_MEDIA_REINSERT_ON_START = %q, want true", name, reinsert.Value)
+		case name != "csc-host-bmc" && set:
+			t.Errorf("%s sets BMC_VIRTUAL_MEDIA_REINSERT_ON_START; only csc-host-bmc should", name)
+		}
+	}
+}
+
+// csc-host has NVMe disks like a production CSC: its root disk and its data volume both attach through vmctl's nvme
+// controller, so a reimage writes the OS to the root disk, /dev/nvme0n1.
+func TestCSCHostDisksAreNVMe(t *testing.T) {
+	var spec struct {
+		Volumes map[string]struct {
+			Source     string `yaml:"source"`
+			Controller string `yaml:"controller"`
+		} `yaml:"volumes"`
+	}
+	encoded, err := yaml.Marshal(readStack(t)["csc-host"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(encoded, &spec); err != nil {
+		t.Fatalf("csc-host's volumes are not a vmctl attachment mapping: %v", err)
+	}
+	if root := spec.Volumes["default"]; root.Controller != "nvme" || root.Source != "" {
+		t.Errorf("csc-host's root disk: %+v, want controller nvme", root)
+	}
+	var data []string
+	for name, volume := range spec.Volumes {
+		if name == "default" {
+			continue
+		}
+		data = append(data, name)
+		if volume.Source != "csc-host-data" || volume.Controller != "nvme" {
+			t.Errorf("csc-host volume %s: %+v, want csc-host-data on controller nvme", name, volume)
+		}
+	}
+	if len(data) != 1 {
+		t.Errorf("csc-host attaches volumes %v, want only csc-host-data", data)
+	}
+}
+
+// The DSXOS installer images the smallest disk by default, so csc-host's data volume must stay larger than the root
+// disk that grow-dsx-csc-root.sh sizes; otherwise a reimage overwrites the data disk and leaves the old root behind.
+// This checks the default size; grow-dsx-csc-root.sh refuses a DSX_CSC_ROOT_GIB that is not smaller than the data disk
+// (TestGrowCSCRootRefusesARootAsLargeAsTheDataDisk).
+func TestCSCHostDataDiskIsLargerThanRoot(t *testing.T) {
+	var stack struct {
+		Volumes map[string]struct {
+			Size string `yaml:"size"`
+		} `yaml:"volumes"`
+	}
+	if err := yaml.Unmarshal([]byte(readAsset(t, "assets/site/stack-arm64.yaml")), &stack); err != nil {
+		t.Fatal(err)
+	}
+	size := regexp.MustCompile(`^([0-9]+)GiB$`).FindStringSubmatch(stack.Volumes["csc-host-data"].Size)
+	if size == nil {
+		t.Fatalf("csc-host-data size %q, want <n>GiB", stack.Volumes["csc-host-data"].Size)
+	}
+	root := regexp.MustCompile(`DSX_CSC_ROOT_GIB:-([0-9]+)`).FindStringSubmatch(readAsset(t, "assets/site/grow-dsx-csc-root.sh"))
+	if root == nil {
+		t.Fatal("grow-dsx-csc-root.sh does not set a default DSX_CSC_ROOT_GIB")
+	}
+	data, _ := strconv.Atoi(size[1])
+	rootGiB, _ := strconv.Atoi(root[1])
+	if data <= rootGiB {
+		t.Errorf("csc-host-data is %d GiB, want more than the %d GiB root disk", data, rootGiB)
 	}
 }

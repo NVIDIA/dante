@@ -153,6 +153,9 @@ if [[ $area == site ]]; then
   if ! echo "$1" | "$vm" shell csc-host -- sudo sh -c '
     set -eu
     read -r mode
+    # A csc-host reimaged with the CSC OS (reimage-dsx-csc-host.sh) has only its static address and no vmctl DHCP. It
+    # carries the marker of its consumed Config ISO; any other csc-host without the file fails below, as before.
+    [ -f /etc/vm/environment ] || [ ! -e /var/lib/dsxos/.cidata-consumed ] || exit 0
     saved=/root/vm-environment.before-relay
     if [ "$mode" = relay ]; then
       [ -f "$saved" ] || cp -p /etc/vm/environment "$saved"

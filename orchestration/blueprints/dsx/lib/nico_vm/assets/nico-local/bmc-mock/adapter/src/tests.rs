@@ -1003,6 +1003,116 @@ async fn chassis_serial_replaces_the_mac_derived_serial() {
     }
 }
 
+/// `--reinsert-virtual-media-on-start` fetches an inserted medium from its URL again before a
+/// Redfish reset starts the host, as a BMC that streams remote media while its host boots.
+#[tokio::test]
+async fn reinsert_virtual_media_on_start_fetches_the_media_again_before_a_reset() {
+    for (options, fetches) in [
+        (&["--hardware-profile", "dell_poweredge_r750"][..], 0),
+        (
+            &[
+                "--hardware-profile",
+                "dell_poweredge_r750",
+                "--reinsert-virtual-media-on-start",
+            ][..],
+            1,
+        ),
+    ] {
+        let bmc = Fixture::start(options).await;
+        let system = bmc.system().await;
+        let (status, _) = bmc
+            .request(
+                "POST",
+                &format!("{system}/VirtualMedia/ConfigCd/Actions/VirtualMedia.InsertMedia"),
+                json!({"Image": IMAGE}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let before = bmc.log().len();
+        let (status, _) = bmc
+            .request(
+                "POST",
+                &format!("{system}/Actions/ComputerSystem.Reset"),
+                json!({"ResetType": "ForceRestart"}),
+            )
+            .await;
+        assert!(status.is_success(), "{options:?}: {status}");
+        bmc.wait_for_command(before, &["reset"]).await;
+        let commands = bmc.log()[before..].to_vec();
+        let reset = commands.iter().position(|command| command == "reset").unwrap();
+        assert_eq!(
+            commands[..reset]
+                .iter()
+                .filter(|command| *command == "update-device")
+                .count(),
+            fetches,
+            "{options:?}: {commands:?}"
+        );
+        bmc.stop().await;
+    }
+}
+
+/// Inserts `IMAGE` into the ConfigCd drive.
+async fn insert_media(bmc: &Fixture) -> (StatusCode, Value) {
+    let system = bmc.system().await;
+    bmc.request(
+        "POST",
+        &format!("{system}/VirtualMedia/ConfigCd/Actions/VirtualMedia.InsertMedia"),
+        json!({"Image": IMAGE}),
+    )
+    .await
+}
+
+/// `--virtual-media-returns-when-queued` answers `InsertMedia` while the shim still applies the
+/// change, as a BMC that attaches a remote image at once, and the drive reports the image. Without
+/// it, `InsertMedia` waits for the change.
+#[tokio::test]
+async fn virtual_media_returns_when_queued_answers_before_the_change_is_applied() {
+    for queued in [false, true] {
+        let mut options = vec!["--hardware-profile", "dell_poweredge_r750"];
+        if queued {
+            options.push("--virtual-media-returns-when-queued");
+        }
+        let bmc = Fixture::start(&options).await;
+        let hold = bmc.directory.path().join("hold-media");
+        std::fs::write(&hold, "").unwrap();
+        let answered = tokio::time::timeout(Duration::from_secs(2), insert_media(&bmc)).await;
+        assert_eq!(answered.is_ok(), queued, "queued {queued}: {answered:?}");
+        if let Ok((status, _)) = answered {
+            assert!(status.is_success(), "{status}");
+            let drive = format!("{}/VirtualMedia/ConfigCd", bmc.system().await);
+            let (_, body) = bmc.request("GET", &drive, json!({})).await;
+            assert_eq!(body["Inserted"], true, "{body}");
+            assert_eq!(body["Image"], IMAGE, "{body}");
+        }
+        std::fs::remove_file(&hold).unwrap();
+        bmc.stop().await;
+    }
+}
+
+/// `--virtual-media-timeout-seconds` is the deadline of one media change, in place of bmc-mock's 30
+/// seconds: a change the shim holds past it fails.
+#[tokio::test]
+async fn virtual_media_timeout_seconds_bounds_a_media_change() {
+    let bmc = Fixture::start(&[
+        "--hardware-profile",
+        "dell_poweredge_r750",
+        "--virtual-media-timeout-seconds",
+        "1",
+    ])
+    .await;
+    let hold = bmc.directory.path().join("hold-media");
+    std::fs::write(&hold, "").unwrap();
+    let (status, _) = tokio::time::timeout(Duration::from_secs(10), insert_media(&bmc))
+        .await
+        .expect("InsertMedia outlived its 1-second deadline");
+    assert!(!status.is_success(), "a held media change passed: {status}");
+    std::fs::remove_file(&hold).unwrap();
+    let (status, _) = insert_media(&bmc).await;
+    assert!(status.is_success(), "{status}");
+    bmc.stop().await;
+}
+
 #[test]
 fn only_a_supermicro_x13_host_has_a_usb_configuration_drive() {
     let directory = tempfile::tempdir().unwrap();
