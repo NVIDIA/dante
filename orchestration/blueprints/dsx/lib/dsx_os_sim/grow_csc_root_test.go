@@ -62,7 +62,10 @@ func newGrowFixture(t *testing.T, rootGiB int, running bool) *growFixture {
   "-srno NAME,TYPE /dev/mapper/ubuntu--vg-ubuntu--lv") printf 'ubuntu--vg-ubuntu--lv lvm\nnvme0n1p3 part\nnvme0n1 disk\n' ;;
   "-srno NAME,TYPE /dev/nvme0n1p2") printf 'nvme0n1p2 part\nnvme0n1 disk\n' ;;
   "-bdno SIZE /dev/nvme0n1") cat "$dir/rootsize" ;;
-  "-bdno NAME,SIZE,TYPE") while read -r name size; do
+  "-bdno NAME,SIZE,TYPE")
+    if [[ -f $dir/inventory-fails ]]; then echo "nvme0n1 $(cat "$dir/rootsize") disk"; exit 1; fi
+    [[ ! -f $dir/inventory-empty ]] || exit 0
+    while read -r name size; do
       [[ $name != nvme0n1 ]] || size=$(cat "$dir/rootsize"); echo "$name $size disk"; done <"$dir/disks" ;;
   *) exit 1 ;;
 esac
@@ -199,6 +202,24 @@ func TestGrowCSCRootStartsAStoppedCSCHost(t *testing.T) {
 		t.Fatalf("rerun: %v\n%s", err, out)
 	}
 	mustNotContain(t, "the vm calls on a rerun", f.calls(), "stop", "start")
+}
+
+// A missing or partial inventory cannot establish that the root will remain the smallest disk.
+func TestGrowCSCRootRequiresDiskInventory(t *testing.T) {
+	for _, mode := range []string{"fails", "empty"} {
+		t.Run(mode, func(t *testing.T) {
+			f := newGrowFixture(t, 8, true)
+			f.write(filepath.Join(f.dir, "inventory-"+mode), "", 0o644)
+			out, err := f.run([]string{"DSX_CSC_ROOT_GIB=600"}, "grow-dsx-csc-root.sh")
+			if err == nil {
+				t.Fatalf("resize proceeded without a complete disk inventory:\n%s", out)
+			}
+			mustNotContain(t, "the vm calls", f.calls(), "stop", "start")
+			if f.read("qemu-img") != "" {
+				t.Fatal("the root image was resized")
+			}
+		})
+	}
 }
 
 // The CSC OS installer images the smallest disk: a DSX_CSC_ROOT_GIB that is not smaller than the data disk is refused

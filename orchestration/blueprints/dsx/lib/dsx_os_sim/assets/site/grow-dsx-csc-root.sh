@@ -75,6 +75,9 @@ udevadm settle
 source=$(findmnt -no SOURCE /)
 disk=$(lsblk -srno NAME,TYPE "$source" | awk '$2 == "disk" { print $1; exit }')
 [[ -n $disk ]] || { echo "root disk not found" >&2; exit 1; }
+# Process substitution hides a failed lsblk and could mistake an unknown data disk for no disk.
+inventory=$(lsblk -bdno NAME,SIZE,TYPE) || { echo "cannot list guest disks" >&2; exit 1; }
+[[ -n $inventory ]] || { echo "empty guest disk inventory" >&2; exit 1; }
 data=- size=0
 while read -r name bytes type; do
   [[ $type == disk && $name != "$disk" ]] || continue
@@ -82,7 +85,7 @@ while read -r name bytes type; do
   label=$(blkid -o value -s LABEL "/dev/$name" 2>/dev/null || true)
   [[ $fstype != iso9660 && ${label^^} != CIDATA ]] || continue
   if [[ $data == - ]] || ((bytes < size)); then data=$name size=$bytes; fi
-done < <(lsblk -bdno NAME,SIZE,TYPE)
+done <<<"$inventory"
 echo "$disk $(lsblk -bdno SIZE "/dev/$disk") $data $size $source"
 GUEST
 }
